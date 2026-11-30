@@ -5,6 +5,7 @@
 #include "cheats.h"
 #include "rank.h"
 #include "love.h"
+#include "growth.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -45,6 +46,10 @@ typedef struct MenuState {
   int* rankTracker; int* rankCorner; RankInfo rank;
   // love tracker overlay and pop-ups
   int* loveTracker; int* loveCorner; int* loveLayout; int* lovePopup; LoveInfo love;
+  // growth rates on the status screen (Select)
+  int* growthStatus; int growthShown; GrowthInfo growth;
+  int viewX, viewY, viewW, viewH, outW;  // where the game picture is (output pixels) and the output width
+  int texW;                              // the picture's width in SNES pixels (256, or wider in widescreen)
 } MenuState;
 
 enum {

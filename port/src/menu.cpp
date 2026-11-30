@@ -1,5 +1,6 @@
 // In-game settings menu, in the spirit of Ship of Harkinian's menu bar.
 // F1 / Esc / right stick click opens it; settings apply immediately and are saved to fe4port.ini.
+#include <float.h>
 #include <stdio.h>
 #include <string.h>
 #include "imgui.h"
@@ -269,6 +270,41 @@ static int rando_window(MenuState* st) {
   return act;
 }
 
+// ------------------------------------------------------------ growth rates on the status screen (port 1.1)
+// Drawn over the status screen's "Fighting Skill" panel (SNES pixels x 6-122, y 86-218), in its colours.
+static void growth_overlay(MenuState* st) {
+  const GrowthInfo& g = st->growth;
+  if(st->viewW <= 0 || st->texW <= 0 || st->outW <= 0) return;
+  ImGuiIO& io = ImGui::GetIO();
+  float k = io.DisplaySize.x / st->outW;                       // output pixels -> ImGui units
+  float px = st->viewW * k / st->texW;                          // one SNES pixel
+  float x0 = st->viewX * k + ((st->texW - 256) / 2) * px, y0 = st->viewY * k;
+  ImVec2 a(x0 + 6 * px, y0 + 86 * px), b(x0 + 122 * px, y0 + 218 * px);
+  ImDrawList* dl = ImGui::GetForegroundDrawList();
+  const ImU32 vellum = IM_COL32(222, 214, 190, 255), edge = IM_COL32(120, 86, 40, 255), ink = IM_COL32(40, 44, 72, 255),
+              head = IM_COL32(70, 48, 24, 255), num = IM_COL32(24, 24, 40, 255), dim = IM_COL32(120, 116, 104, 255);
+  dl->AddRectFilled(a, b, vellum, 2 * px);
+  dl->AddRect(a, b, edge, 2 * px, 0, px);
+  ImFont* f = ImGui::GetFont();
+  float fs = 10.5f * px;
+  auto text = [&](float x, float y, ImU32 c, const char* t, bool right) {
+    float w = f->CalcTextSizeA(fs, FLT_MAX, 0, t).x;
+    dl->AddText(f, fs, ImVec2(right ? x - w : x, y), c, t);
+  };
+  const char* title = g.kind == GROWTH_CLASS ? "Class Growths" : g.kind == GROWTH_CHILD ? "Inherited Growths" : "Growth Rates";
+  float tw = f->CalcTextSizeA(fs * 1.1f, FLT_MAX, 0, title).x;
+  dl->AddText(f, fs * 1.1f, ImVec2((a.x + b.x - tw) / 2, y0 + 89 * px), head, title);
+  static const char* names[8] = { "HP", "Strength", "Magic", "Skill", "Speed", "Luck", "Defense", "Resistance" };
+  for(int i = 0; i < 8; i++) {
+    int v = i == 0 ? g.hp : g.stat[i - 1];
+    float y = y0 + (104 + 14.5f * i) * px;
+    text(x0 + 80 * px, y, ink, names[i], true);
+    char t[16];
+    if(v < 0) { snprintf(t, sizeof t, "-"); text(x0 + 112 * px, y, dim, t, true); }
+    else { snprintf(t, sizeof t, "%d%%", v); text(x0 + 114 * px, y, num, t, true); }
+  }
+}
+
 static float rankBoxH;    // height of the rank tracker box this frame (the love box goes under it in the same corner)
 
 // Rank tracker overlay: the numbers FE4's ranking counts and the grade each would get now
@@ -532,6 +568,12 @@ extern "C" int menu_frame(MenuState* st) {
       help_marker(st->hoverActive
         ? "Adds MT (attack), HIT, AS (attack speed) and AVO (avoid) to the box shown when the cursor is on a unit, using the game's own status-screen numbers. Changes show the next time the box is drawn."
         : "Not available for this ROM: its code is different where the box is drawn.");
+      ImGui::SeparatorText("Status screen");
+      if(check("Growth rates (Select)", st->growthStatus)) { act |= MA_SAVE_CONFIG; menu_notify(*st->growthStatus ? "Growth rates on Select" : "Growth rates off"); }
+      help_marker("On a unit's status screen, press Select to see the unit's growth rates (the chance, in %, that "
+                  "each stat goes up at a level-up) in place of its stats. Select again, or leaving the screen, "
+                  "goes back. Children show what they inherited from their parents; generic soldiers show their "
+                  "class's growths.");
       ImGui::SeparatorText("Speed");
       { bool f = *st->ffToggle != 0; if(ImGui::MenuItem("Fast-forward", "F3 / hold Tab", &f)) *st->ffToggle = f; }
       ImGui::SetNextItemWidth(baseFont * 10);
@@ -718,6 +760,7 @@ extern "C" int menu_frame(MenuState* st) {
     ImGui::End();
   }
 
+  if(st->growthStatus && *st->growthStatus && st->growthShown && st->growth.ok) growth_overlay(st);
   if(st->rankTracker && *st->rankTracker) rank_overlay(st);
   if(st->loveTracker && *st->loveTracker) love_overlay(st);
   if(st->lovePopup && *st->lovePopup) love_popup();

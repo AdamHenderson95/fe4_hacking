@@ -52,7 +52,8 @@ typedef struct {
   char rom[1024];
   int scale, fullscreen, aspect43, recompiled, volume, learn, vsync, linear, turbo, widescreen, hoverstats, mute, pauseInMenu, showFps;
   int rankTracker, rankCorner;
-  int loveTracker, loveCorner, loveLayout, lovePopup;   // love tracker overlay (F10) and pop-ups when love goes up
+  int loveTracker, loveCorner, loveLayout, lovePopup;
+  int growthStatus;     // Select on the status screen shows growth rates   // love tracker overlay (F10) and pop-ups when love goes up
   int customMusic, musicVolume;   // music folder tracks on/off, their volume 0-100
   int ffText, ffBattle, ffEnemy, ffCursor;  // automatic speed-ups (1 = off)
   SDL_Keycode keys[12];
@@ -68,7 +69,7 @@ static void trim(char* s) {
 
 static void config_defaults(void) {
   memset(&cfg, 0, sizeof cfg);
-  cfg.scale = 3; cfg.turbo = 4; cfg.ffText = cfg.ffBattle = cfg.ffEnemy = cfg.ffCursor = 1; cfg.widescreen = 1; cfg.hoverstats = 1; cfg.pauseInMenu = 1; cfg.recompiled = 1; cfg.volume = 100; cfg.customMusic = 1; cfg.musicVolume = 100; cfg.learn = 1; cfg.vsync = 1; cfg.loveCorner = 1;
+  cfg.scale = 3; cfg.turbo = 4; cfg.ffText = cfg.ffBattle = cfg.ffEnemy = cfg.ffCursor = 1; cfg.widescreen = 1; cfg.hoverstats = 1; cfg.pauseInMenu = 1; cfg.recompiled = 1; cfg.volume = 100; cfg.customMusic = 1; cfg.musicVolume = 100; cfg.learn = 1; cfg.vsync = 1; cfg.loveCorner = 1; cfg.growthStatus = 1;
   for(int i = 0; i < 12; i++) cfg.keys[i] = SDL_GetKeyFromName(BTN_DEFKEYS[i]);
   memcpy(cfg.pad, PAD_DEFAULTS, sizeof cfg.pad);
 }
@@ -87,6 +88,7 @@ static void config_save(void) {
   fprintf(f, "# in-game menu (F1): pause the game while it is open; FPS counter\npause_in_menu=%d\nshow_fps=%d\n", cfg.pauseInMenu, cfg.showFps);
   fprintf(f, "# rank tracker overlay (F9): on/off; corner 0 top left, 1 top right, 2 bottom left, 3 bottom right\nrank_tracker=%d\nrank_corner=%d\n", cfg.rankTracker, cfg.rankCorner);
   fprintf(f, "# love tracker overlay (F10): on/off; corner as above; layout 0 = each woman's top 3, 1 = every couple; pop-up when love goes up\nlove_tracker=%d\nlove_corner=%d\nlove_layout=%d\nlove_popup=%d\n", cfg.loveTracker, cfg.loveCorner, cfg.loveLayout, cfg.lovePopup);
+  fprintf(f, "# status screen: Select shows the unit's growth rates\ngrowth_status=%d\n", cfg.growthStatus);
   fprintf(f, "# fast-forward speed (2-8). Hold Tab (or the right trigger), or press F3 to toggle. Music stays at normal speed.\nfast_forward=%d\n", cfg.turbo);
   fprintf(f, "# automatic speed-ups (1 = off, 2-8 = speed): while text is being written, in battle scenes,\n# during other armies' phases, while moving the cursor on the map. Music stays at normal speed.\nfaster_text=%d\nfaster_battles=%d\nfaster_enemy_phase=%d\nfaster_cursor=%d\n", cfg.ffText, cfg.ffBattle, cfg.ffEnemy, cfg.ffCursor);
   fprintf(f, "# recompiled=1 runs the translated C code; 0 runs the game in the interpreter\nrecompiled=%d\n", cfg.recompiled);
@@ -125,6 +127,7 @@ static void config_load(void) {
     else if(!strcmp(line, "love_corner")) cfg.loveCorner = atoi(v) & 3;
     else if(!strcmp(line, "love_layout")) cfg.loveLayout = atoi(v) != 0;
     else if(!strcmp(line, "love_popup")) cfg.lovePopup = atoi(v) != 0;
+    else if(!strcmp(line, "growth_status")) cfg.growthStatus = atoi(v) != 0;
     else if(!strcmp(line, "volume")) cfg.volume = atoi(v);
     else if(!strcmp(line, "custom_music")) cfg.customMusic = atoi(v);
     else if(!strcmp(line, "music_volume")) cfg.musicVolume = atoi(v);
@@ -384,6 +387,7 @@ static void sram_flush(Snes* snes) {
   if(write_file(p, snes->cart->ram, snes->cart->ramSize)) memcpy(lastSram, snes->cart->ram, snes->cart->ramSize);
 }
 static int loveResync = 1;   // the game jumped (state loaded, reset): don't report love changes
+static int selectPressed; static uint16_t lastPadMask;   // Select presses between drawn frames
 
 static int state_io(Snes* snes, int slot, int save) {
   char p[1200]; snprintf(p, sizeof p, "%s%s.state%d", saveDir, romBase, slot);
@@ -686,7 +690,7 @@ int main(int argc, char** argv) {
   ms.turbo = &cfg.turbo; ms.ffToggle = &turboToggle; ms.hoverstats = &cfg.hoverstats; ms.pauseInMenu = &cfg.pauseInMenu;
   ms.showFps = &cfg.showFps; ms.paused = &paused; ms.slot = &slot; ms.keys = cfg.keys;
   ms.rankTracker = &cfg.rankTracker; ms.rankCorner = &cfg.rankCorner;
-  ms.loveTracker = &cfg.loveTracker; ms.loveCorner = &cfg.loveCorner; ms.loveLayout = &cfg.loveLayout; ms.lovePopup = &cfg.lovePopup;
+  ms.growthStatus = &cfg.growthStatus; ms.loveTracker = &cfg.loveTracker; ms.loveCorner = &cfg.loveCorner; ms.loveLayout = &cfg.loveLayout; ms.lovePopup = &cfg.lovePopup;
   ms.version = PORT_VERSION; ms.romName = romBase; ms.recompiled = recompiled; ms.hoverActive = hoverPatched;
   static char romInfo[160];
   snprintf(romInfo, sizeof romInfo, "SHA-1 %s%s", romSha, strcmp(romSha, NAGA_SHA1) ? " (not the Project Naga 1.0 image)" : " (Project Naga 1.0)");
@@ -800,6 +804,8 @@ int main(int argc, char** argv) {
       uint16_t m = keyState | padNow;
       if(movieArg) m = movie_mask(frame);
       for(int b = 0; b < 12; b++) snes_setButtonState(snes, 1, b, (m >> b) & 1);
+      if((m & 4) && !(lastPadMask & 4)) selectPressed = 1;   // Select went down (growth rates on the status screen)
+      lastPadMask = m;
       frzFrame = frame;
       snes->ppu->skipRender = f != toRun - 1; // only draw the frame that will be shown
       if(recompiled) rc_runFrame(snes); else snes_runFrame(snes);
@@ -872,6 +878,23 @@ int main(int argc, char** argv) {
         ms.selOk = cheat_selected(snes->ram, snes->cart->rom, romLen, &ms.sel);
       }
       if(cfg.rankTracker) rank_read(snes->ram, snes->cart->rom, romLen, &ms.rank);
+      {
+        // growth rates: Select on the status screen's first page shows them, Select again (or leaving) hides them
+        Ppu* pp = snes->ppu;
+        growth_read(snes->ram, snes->cart->rom, romLen, pp->bgLayer[1].vScroll, pp->layer[1].mainScreenEnabled, &ms.growth);
+        // hidden again once the status screen has been gone half a second (L / R between units leave it briefly)
+        static int away;
+        if((snes->ram[0xD7] | snes->ram[0xD8] << 8) != 0x9D4F) { if(++away > 30) ms.growthShown = 0; }
+        else away = 0;
+        if(selectPressed && ms.growth.ok && cfg.growthStatus) ms.growthShown = !ms.growthShown;
+        selectPressed = 0;
+        int ow, oh; SDL_GetRendererOutputSize(ren, &ow, &oh);
+        double aspect = (double)LOGICAL_W / 448.0;
+        int vh = oh, vw = (int)(oh * aspect + 0.5);
+        if(vw > ow) { vw = ow; vh = (int)(ow / aspect + 0.5); }
+        ms.viewX = (ow - vw) / 2; ms.viewY = (oh - vh) / 2; ms.viewW = vw; ms.viewH = vh; ms.outW = ow;
+        ms.texW = VIEW_W;
+      }
       if(cfg.loveTracker || cfg.lovePopup) {
         // love points; a rise since the last frame becomes a pop-up (not across a loaded state or a reset)
         static LoveInfo prev; static int havePrev;
