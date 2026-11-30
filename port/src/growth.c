@@ -64,3 +64,139 @@ void growth_read(const uint8_t* r, const uint8_t* rom, int romLen, int bg2v, int
   g->handle = (uint16_t)h;
   g->ok = 1;
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// Drawing them into the status screen itself (port 1.1), in the game's own lettering: the screen's text is
+// BG3 (2 bpp; map $5800, tiles $4000 on the Prologue's status screen; read from the PPU each frame).
+//   big digits: tile $120 + d (top half) and $130 + d (bottom), palette 6, priority  -> entry $3920 for "0"
+//   "Fighting Skill" header: tiles $60-$69 / $70-$79 at rows 11-12, columns 3-12 (palette 1)
+//   stats: rows 13-26 (two rows each), values right-aligned at column 11;  HP: rows 7-8, "33/33" at cols 5-9
+// The header becomes "Growth Rates" (drawn here in the header's colours: colour 2 letters, colour 3 edge) and
+// tile $69/$79 a "%" (colour 2 with a colour 1 outline, like the digits; shown in the digits' palette 6); the
+// numbers use the game's digit tiles straight from VRAM.  What was there is
+// put back when the growth rates are switched off or the page changes.
+#define G_HEAD_ROW 11
+#define G_HEAD_COL 3
+#define G_STAT_ROW 13
+#define G_HP_ROW 7
+
+// letter strokes ('#'); the outline is added around them
+typedef struct { char c; int w, top; const char* rows[8]; } GGlyph;
+static const GGlyph G_FONT[] = {
+  { 'G', 5, 0, { ".###.", "#...#", "#....", "#....", "#.###", "#...#", "#...#", ".###." } },
+  { 'R', 5, 0, { "####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#", "#...#" } },
+  { 'r', 4, 2, { "#.##", "##..", "#...", "#...", "#...", "#...", "", "" } },
+  { 'o', 4, 2, { ".##.", "#..#", "#..#", "#..#", "#..#", ".##.", "", "" } },
+  { 'w', 5, 2, { "#...#", "#...#", "#.#.#", "#.#.#", "#.#.#", ".#.#.", "", "" } },
+  { 't', 4, 0, { ".#..", ".#..", "###.", ".#..", ".#..", ".#..", ".#..", "..##" } },
+  { 'h', 4, 0, { "#...", "#...", "###.", "#..#", "#..#", "#..#", "#..#", "#..#" } },
+  { 'a', 4, 2, { ".##.", "...#", ".###", "#..#", "#..#", ".###", "", "" } },
+  { 'e', 4, 2, { ".##.", "#..#", "####", "#...", "#..#", ".##.", "", "" } },
+  { 's', 4, 2, { ".###", "#...", ".##.", "...#", "...#", "###.", "", "" } },
+  { '%', 6, 2, { "##...#", "##..#.", "...#..", "..#...", ".#..##", "#...##", "", "" } },
+};
+
+// draws text into a 2bpp-colour bitmap (w x 16): fill 2, outline 1; returns the width used
+static int g_text(uint8_t* bm, int bw, int x, const char* s, int draw, int outline) {
+  int x0 = x;
+  for(; *s; s++) {
+    if(*s == ' ') { x += 3; continue; }
+    const GGlyph* g = NULL;
+    for(unsigned i = 0; i < sizeof G_FONT / sizeof *G_FONT; i++) if(G_FONT[i].c == *s) g = &G_FONT[i];
+    if(!g) continue;
+    if(draw)
+      for(int r = 0; r < 8; r++)
+        for(int c = 0; c < g->w && g->rows[r][c]; c++)
+          if(g->rows[r][c] == '#') {
+            int px = x + c, py = 4 + g->top + r;
+            for(int dy = -1; dy <= 1; dy++) for(int dx = -1; dx <= 1; dx++) {
+              int qx = px + dx, qy = py + dy;
+              if(qx >= 0 && qx < bw && qy >= 0 && qy < 16 && !bm[qy * bw + qx]) bm[qy * bw + qx] = (uint8_t)outline;
+            }
+          }
+    if(draw)
+      for(int r = 0; r < 8; r++)
+        for(int c = 0; c < g->w && g->rows[r][c]; c++)
+          if(g->rows[r][c] == '#' && x + c < bw) bm[(4 + g->top + r) * bw + x + c] = 2;
+    x += g->w + 1;
+  }
+  return x - x0 - 1;
+}
+
+// 8 x 16 pixels of a bitmap -> the two 2bpp tiles (top, bottom) as VRAM words
+static void g_tiles(const uint8_t* bm, int bw, int x0, uint16_t* top, uint16_t* bottom) {
+  for(int y = 0; y < 16; y++) {
+    uint8_t p0 = 0, p1 = 0;
+    for(int x = 0; x < 8; x++) { int v = bm[y * bw + x0 + x]; p0 |= (v & 1) << (7 - x); p1 |= (v >> 1 & 1) << (7 - x); }
+    (y < 8 ? top : bottom)[y & 7] = p0 | p1 << 8;
+  }
+}
+
+#define G_MAX 512
+static uint16_t gAddr[G_MAX], gOurs[G_MAX], gOrig[G_MAX];
+static int gN, gApplied;
+
+static void g_put(uint16_t a, uint16_t v, uint16_t* want, uint16_t* addr, int* n) { if(*n < G_MAX) { addr[*n] = a & 0x7FFF; want[*n] = v; (*n)++; } }
+
+void growth_vram(uint16_t* vram, int mapAdr, int chrAdr, const GrowthInfo* g, int show) {
+  if(!show || !g->ok) {
+    if(gApplied) for(int i = 0; i < gN; i++) if(vram[gAddr[i]] == gOurs[i]) vram[gAddr[i]] = gOrig[i];
+    gApplied = 0;
+    return;
+  }
+#define MAPW(col, row) ((uint16_t)(mapAdr + (row) * 32 + (col)))
+  if(!gApplied) {   // only on the screen this was made for: the header and a digit where they should be
+    int h = vram[MAPW(G_HEAD_COL, G_HEAD_ROW) & 0x7FFF] & 0x3FF, d = vram[MAPW(11, G_STAT_ROW) & 0x7FFF] & 0x3FF;
+    if(h != 0x60 || d < 0x120 || d > 0x129) return;
+  }
+  uint16_t want[G_MAX], addr[G_MAX]; int n = 0;
+  // header "Growth Rates" in columns 3-11 and "%" in the tile of column 12
+  uint8_t bm[80 * 16] = { 0 };
+  int tw = g_text(bm, 80, 0, "Growth Rates", 0, 3);
+  g_text(bm, 80, (72 - tw) / 2, "Growth Rates", 1, 3);   // the header's colours: dark letters, light edge
+  uint8_t pc[8 * 16] = { 0 };
+  g_text(pc, 8, 1, "%", 1, 1);                            // the digits' colours
+  for(int c = 0; c < 10; c++) {
+    uint16_t top[8], bot[8];
+    if(c < 9) g_tiles(bm, 80, c * 8, top, bot); else g_tiles(pc, 8, 0, top, bot);
+    for(int y = 0; y < 8; y++) {
+      g_put(chrAdr + (0x60 + c) * 8 + y, top[y], want, addr, &n);
+      g_put(chrAdr + (0x70 + c) * 8 + y, bot[y], want, addr, &n);
+    }
+    uint16_t e = 0x2400;                                  // palette 1 (the header's), in front
+    g_put(MAPW(G_HEAD_COL + c, G_HEAD_ROW), c < 9 ? e | (0x60 + c) : 0x004E, want, addr, &n);
+    g_put(MAPW(G_HEAD_COL + c, G_HEAD_ROW + 1), c < 9 ? e | (0x70 + c) : 0x004E, want, addr, &n);
+  }
+  // numbers: digits right-aligned ending at lastCol, then "%"
+  struct { int row, firstCol, lastCol, v; } nums[8];
+  nums[0].row = G_HP_ROW; nums[0].firstCol = 5; nums[0].lastCol = 7; nums[0].v = g->hp;
+  for(int i = 0; i < 7; i++) { nums[1 + i].row = G_STAT_ROW + 2 * i; nums[1 + i].firstCol = 9; nums[1 + i].lastCol = 11; nums[1 + i].v = g->stat[i]; }
+  for(int k = 0; k < 8; k++) {
+    int v = nums[k].v, col = nums[k].lastCol;
+    uint16_t topE[6], botE[6]; int cols = nums[k].lastCol - nums[k].firstCol + 1;
+    for(int i = 0; i <= cols + (k == 0); i++) topE[i] = botE[i] = 0x004E;   // blank
+    if(v >= 0) {
+      topE[cols] = 0x3800 | 0x69; botE[cols] = 0x3800 | 0x79;            // "%" after the digits
+      for(int i = cols - 1; i >= 0; i--) {
+        topE[i] = 0x3800 | (0x120 + v % 10); botE[i] = 0x3800 | (0x130 + v % 10);
+        v /= 10; if(!v) break;
+      }
+    }
+    for(int i = 0; i <= cols + (k == 0); i++) {
+      g_put(MAPW(nums[k].firstCol + i, nums[k].row), topE[i], want, addr, &n);
+      g_put(MAPW(nums[k].firstCol + i, nums[k].row + 1), botE[i], want, addr, &n);
+    }
+    (void)col;
+  }
+  // write; keep what the game had (again whenever the game has redrawn a cell, e.g. another unit)
+  for(int i = 0; i < n; i++) {
+    uint16_t cur = vram[addr[i]];
+    if(!gApplied || i >= gN || gAddr[i] != addr[i] || cur != gOurs[i]) gOrig[i] = cur;
+    gAddr[i] = addr[i]; gOurs[i] = want[i];
+    vram[addr[i]] = want[i];
+  }
+  gN = n; gApplied = 1;
+#undef MAPW
+}
+
+void growth_vram_forget(void) { gApplied = 0; gN = 0; }

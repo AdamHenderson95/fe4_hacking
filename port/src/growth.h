@@ -18,6 +18,9 @@ typedef struct GrowthInfo {
 
 // ram = WRAM (128 KB); bg2v = BG2's vertical scroll; bg2on = BG2 on the main screen
 void growth_read(const uint8_t* ram, const uint8_t* rom, int romLen, int bg2v, int bg2on, GrowthInfo* g);
+// shows them in the status screen itself (VRAM: BG3's map and tile word addresses), or puts back what was there
+void growth_vram(uint16_t* vram, int mapAdr, int chrAdr, const GrowthInfo* g, int show);
+void growth_vram_forget(void);   // the screen was replaced (state loaded, reset): nothing to put back
 
 #ifdef __cplusplus
 }

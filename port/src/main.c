@@ -52,8 +52,8 @@ typedef struct {
   char rom[1024];
   int scale, fullscreen, aspect43, recompiled, volume, learn, vsync, linear, turbo, widescreen, hoverstats, mute, pauseInMenu, showFps;
   int rankTracker, rankCorner;
-  int loveTracker, loveCorner, loveLayout, lovePopup;
-  int growthStatus;     // Select on the status screen shows growth rates   // love tracker overlay (F10) and pop-ups when love goes up
+  int loveTracker, loveCorner, loveLayout, lovePopup;   // love tracker overlay (F10) and pop-ups when love goes up
+  int growthStatus;     // Select on the status screen shows growth rates
   int customMusic, musicVolume;   // music folder tracks on/off, their volume 0-100
   int ffText, ffBattle, ffEnemy, ffCursor;  // automatic speed-ups (1 = off)
   SDL_Keycode keys[12];
@@ -738,7 +738,7 @@ int main(int argc, char** argv) {
             for(int i = 0; i < 12; i++) if(cfg.keys[i] == SDLK_RETURN) keyState &= ~(1 << i);
           }
           if(k == SDLK_F5) { char t[64]; snprintf(t, sizeof t, state_io(snes, slot, 1) ? "Saved state %d" : "Couldn't save state %d", slot); menu_notify(t); }
-          if(k == SDLK_F7) { char t[64]; loveResync = 1; snprintf(t, sizeof t, state_io(snes, slot, 0) ? "Loaded state %d" : "No state in slot %d", slot); menu_notify(t); }
+          if(k == SDLK_F7) { char t[64]; loveResync = 1; growth_vram_forget(); snprintf(t, sizeof t, state_io(snes, slot, 0) ? "Loaded state %d" : "No state in slot %d", slot); menu_notify(t); }
           if(k == SDLK_F6 || k == SDLK_F8) { slot = (slot + (k == SDLK_F8 ? 1 : 8)) % 10; if(!slot && k == SDLK_F8) slot = 1; if(!slot) slot = 9; char t[64]; snprintf(t, sizeof t, "State slot %d", slot); menu_notify(t); }
           if(k == SDLK_PAUSE || k == SDLK_p) { paused = !paused; menu_notify(paused ? "Paused" : "Resumed"); }
           if(k == SDLK_F3) { turboToggle = !turboToggle; char t[64]; snprintf(t, sizeof t, "Fast-forward x%d", cfg.turbo); menu_notify(turboToggle ? t : "Normal speed"); }
@@ -888,6 +888,7 @@ int main(int argc, char** argv) {
         else away = 0;
         if(selectPressed && ms.growth.ok && cfg.growthStatus) ms.growthShown = !ms.growthShown;
         selectPressed = 0;
+        growth_vram(pp->vram, pp->bgLayer[2].tilemapAdr, pp->bgLayer[2].tileAdr, &ms.growth, ms.growthShown && cfg.growthStatus);
         int ow, oh; SDL_GetRendererOutputSize(ren, &ow, &oh);
         double aspect = (double)LOGICAL_W / 448.0;
         int vh = oh, vw = (int)(oh * aspect + 0.5);
@@ -912,6 +913,7 @@ int main(int argc, char** argv) {
       ms.musicNowFile = music_file(ms.musicNow); ms.musicReqFile = music_file(ms.musicReq);
       int act = menu_frame(&ms);
       if(act & MA_SAVE_STATE) { char t[64]; snprintf(t, sizeof t, state_io(snes, slot, 1) ? "Saved state %d" : "Couldn't save state %d", slot); menu_notify(t); }
+      if(act & (MA_LOAD_STATE | MA_RESET)) growth_vram_forget();
       if(act & MA_LOAD_STATE) { char t[64]; loveResync = 1; snprintf(t, sizeof t, state_io(snes, slot, 0) ? "Loaded state %d" : "No state in slot %d", slot); menu_notify(t); }
       if(act & MA_RESET) { loveResync = 1; snes_reset(snes, false); music_stop(); menu_notify("Reset"); }
       if(act & (MA_MUSIC_RESCAN | MA_MUSIC_TOGGLE)) {
