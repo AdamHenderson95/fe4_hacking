@@ -1,6 +1,7 @@
 // Growth rates on the status screen (port 1.1).  What the game keeps (Project Naga ROM, traced in lsrun):
 //
-//   $00D7      the screen's frame handler: $9D4F while a unit's status screen is up (map: $B301)
+//   $0300      the game's mode: 7 = a unit's status screen (16 map, 0 opening and title, 1 start-up)
+//   $0302      its step: 8 opening the screen, 9 showing it
 //   $0304      the status screen's page: 0 Fighting Skill, 1 Personal Data, 2 Holy Blood
 //              (BG2's vertical scroll is $3FF while page 0 stands still)
 //   $056F      handle of the unit shown (L / R change it)
@@ -38,7 +39,7 @@ static int32_t follow(const uint8_t* r, uint32_t a, int romLen, int* inRom) {
 
 void growth_read(const uint8_t* r, const uint8_t* rom, int romLen, int bg2v, int bg2on, GrowthInfo* g) {
   memset(g, 0, sizeof *g);
-  if(w16(r, 0xD7) != 0x9D4F || r[0x304] != 0 || (bg2v & 0x3FF) != 0x3FF || !bg2on) return;
+  if(w16(r, 0x300) != 7 || w16(r, 0x302) != 9 || r[0x304] != 0 || (bg2v & 0x3FF) != 0x3FF || !bg2on) return;
   uint32_t h = w16(r, 0x56F);
   if(h < 0x2000 || h > 0xFFC0) return;
   static const int order[7] = { 0, 1, 2, 3, 6, 4, 5 };   // screen order: Str Mag Skl Spd Lck Def Res

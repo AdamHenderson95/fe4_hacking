@@ -884,7 +884,7 @@ int main(int argc, char** argv) {
         growth_read(snes->ram, snes->cart->rom, romLen, pp->bgLayer[1].vScroll, pp->layer[1].mainScreenEnabled, &ms.growth);
         // hidden again once the status screen has been gone half a second (L / R between units leave it briefly)
         static int away;
-        if((snes->ram[0xD7] | snes->ram[0xD8] << 8) != 0x9D4F) { if(++away > 30) ms.growthShown = 0; }
+        if((snes->ram[0x300] | snes->ram[0x301] << 8) != 7) { if(++away > 30) ms.growthShown = 0; }
         else away = 0;
         if(selectPressed && ms.growth.ok && cfg.growthStatus) ms.growthShown = !ms.growthShown;
         selectPressed = 0;
