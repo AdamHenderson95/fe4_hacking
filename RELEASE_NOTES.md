@@ -1,3 +1,27 @@
+# FE4 PC Port 1.1 and Builder of the Holy War 2.0
+
+### PC port 1.1
+- **Growth rates on the status screen:** press **Select** on a unit's status screen and its numbers become the
+  unit's growth rates, in the game's own lettering (with a %, HP included, the heading reads "Growth Rates").
+  L / R go through your units with them still showing; Select again brings the numbers back. Children show
+  what they inherited, generic soldiers their class's growths. Menu > Enhancements > Status screen turns it off.
+- The port's `fe4kit` folder has Builder of the Holy War 2.0.
+
+### Builder of the Holy War 2.0
+- **Openings** (new page): what plays **before the title screen** and **when a new game starts** can now be the
+  game's, skipped, or **your own scenes**. A scene is a picture (screen-sized, or wide or tall to pan across)
+  with an optional layer in front of it, captions that fade in and out, sprites that animate and move across
+  the screen, a song, fades, and camera moves (a pan from one place to another, or a drift for skies and
+  clouds). **▶ Play** previews a scene in the editor. For a new game the Jugdral chronology can be left out too.
+  Start skips to the end in the game, as in the original.
+- How it works: the build adds a small scene player to your ROM that runs from the game's own state machine
+  (ROM_MAP "Custom openings").
+
+Download **FE4Port-1.1.zip** (replace your FE4Port folder's files; saves, settings, mods and music stay) and/or
+**BuilderOfTheHolyWar-2.0.zip**.
+
+---
+
 # Builder of the Holy War 1.9
 
 ### New

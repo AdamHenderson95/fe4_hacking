@@ -274,6 +274,29 @@ def edits(rom, work):
     for key in ('tower', 'tower_clouds', 'seal', 'sky'):
         check(f'edit: an opening story picture ({key})', lambda key=key: e_story(key))
 
+    def e_openings():
+        import base64
+        import fe4gfx
+        import fe4opening
+        def pngb(w, h, f):
+            rows = [bytes(b for x in range(w) for b in f(x, y)) for y in range(h)]
+            return base64.b64encode(fe4gfx.png(w, h, rows)).decode()
+        cap = ''.join('3' if 100 <= x < 156 and 4 <= y < 12 else '0' for y in range(16) for x in range(256))
+        scene = {'id': 'st1', 'seconds': 3, 'song': 1, 'fade_in': 0.5, 'fade_out': 0.5,
+                 'layers': [{'size': [512, 256], 'from': [0, 0], 'to': [256, 0]}, {'size': [256, 256], 'from': [0, 0], 'drift': [10, 0]}],
+                 'captions': [{'text': 'test', 'px': cap, 'start': 0.5, 'end': 2.5}],
+                 'sprites': [{'frame': [32, 32], 'frames': 2, 'fps': 4, 'from': [10, 10], 'to': [100, 50], 'start': 0, 'end': 3}]}
+        data = {'intro': {'mode': 'custom', 'scenes': [scene]},
+                'newgame': {'mode': 'custom', 'chronology': 'skip', 'scenes': [dict(scene, id='st2')]}}
+        S.api_openings({'data': data}, {})
+        for sid in ('st1', 'st2'):
+            S.api_openingpic({'id': sid, 'slot': 'l0', 'png': pngb(512, 256, lambda x, y: ((x * 7) % 256, (y * 5) % 256, (x ^ y) % 256, 255))}, {})
+            S.api_openingpic({'id': sid, 'slot': 'l1', 'png': pngb(256, 256, lambda x, y: (255, 255, 255, 255) if (x // 32 + y // 32) % 2 else (0, 0, 0, 0))}, {})
+            r = S.api_openingpic({'id': sid, 'slot': 's0', 'png': pngb(64, 32, lambda x, y: (255, 200 if x < 32 else 50, 0, 255) if abs(x % 32 - 16) + abs(y - 16) < 12 else (0, 0, 0, 0))}, {})
+        n = S.api_openings({}, {})['notes']['st1']
+        assert n['layers'][0]['tiles'] <= 768 and n['layers'][1]['colour_limit'] == 45 and n['sprites']['pieces'] >= 2, n
+    check('edit: custom openings (intro and new game)', e_openings)
+
     def e_undo_redo():
         n = len(p.table('deploy').rows)
         S.api_mapunit({'op': 'add', 'ch': 0, 'x': 51, 'y': 13, 'list': 0, 'slot': 1, 'orders': 1, 'char_id': 69}, {})
@@ -323,6 +346,22 @@ def edits(rom, work):
             f'the {key} picture draws differently from the built ROM'
     for key in story:
         check(f'kept: the {key} picture in the built ROM', lambda key=key: story_kept(key))
+
+    def openings_kept():
+        import fe4player as PL
+        from dis65816 import snes_to_file as fo
+        rom2 = open(out, 'rb').read()
+        o = fo(PL.STEP_TABLE) + 3 * PL.STEP
+        step = rom2[o] | rom2[o + 1] << 8 | rom2[o + 2] << 16
+        assert step >> 16 in range(0x30, 0x3E), 'the player step is not in the ROM'
+        h = fo(PL.INTRO_HOOK)
+        assert rom2[h] == 0x5C, 'the intro does not jump to the player'
+        t = fo(0x8DFC56)
+        a = 0x8D0000 | rom2[t] | rom2[t + 1] << 8
+        assert rom2[fo(a)] == 0x45, 'the new game does not start the player'
+        assert rom2[fo(0x91D89D)] == 0x22, 'the chronology is not skipped'
+        assert rom2[fo(PL.MAIN_STUB)] == 0x22, 'no main-loop hook'
+    check('kept: the custom openings in the built ROM', openings_kept)
 
     def rebuild_same():
         out2 = os.path.join(work, 'edit2.smc')

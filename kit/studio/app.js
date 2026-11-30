@@ -8,6 +8,7 @@ import { itemsPage } from './pages/items.js';
 import { armiesPage } from './pages/armies.js';
 import { portraitsPage } from './pages/portraits.js';
 import { titlePage } from './pages/title.js';
+import { openingsPage } from './pages/openings.js';
 import { spritesPage } from './pages/sprites.js';
 import { battlePage } from './pages/battle.js';
 import { skillsPage } from './pages/skills.js';
@@ -257,6 +258,7 @@ const PAGES = {
   battle: { title: 'Battle animations', make: battlePage, needsProject: true },
   music: { title: 'Music', make: musicPage, needsProject: true },
   title: { title: 'Title screen', make: titlePage, needsProject: true },
+  openings: { title: 'Openings', make: openingsPage, needsProject: true },
 };
 
 async function show() {

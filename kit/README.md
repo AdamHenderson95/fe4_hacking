@@ -1,6 +1,6 @@
 # fe4kit: FE4 hacking toolkit (Project Naga ROM)
 
-**Builder of the Holy War 1.9** (1.0 was the first public release; test
+**Builder of the Holy War 2.0** (1.0 was the first public release; test
 builds were numbered up to v57, and the "kit vNN" notes below refer to those).
 1.1 added right-click cards on the Maps page for placing units, reinforcements
 and events, danger zones, and testing a chapter in the PC port. 1.2 adds what
@@ -13,7 +13,10 @@ the whole project over for mistakes. 1.5 adds the **chapter timeline**: a
 chapter's story in order, from its opening to how it ends. 1.6 makes the
 world-map narration before each chapter editable, 1.7 the captions of the
 opening's story pictures, 1.8 the pictures themselves and 1.9 the layers
-around them (clouds, the cliff, the sky, the seal). Free software
+around them (clouds, the cliff, the sky, the seal). 2.0 adds **Openings**:
+your own scenes (pictures, a layer in front, captions, moving sprites, music
+and camera moves) before the title screen and when a new game starts, or
+skipping them. Free software
 under the MIT license (`licenses/`).
 
 Make hacks and randomized games of Fire Emblem: Genealogy of the Holy War
@@ -682,7 +685,32 @@ default browser). The editor runs on your PC only: nothing is sent anywhere.
    greys). **Save** keeps it, **Use the original** goes back. The build
    centres each new caption under its picture. Kept in
    `story_captions.json`.
-17. On the Project page, **Add unit stats to the map box** puts the PC port's
+17. **Openings** (2.0): what plays before the title screen and what a new
+   game shows before the Prologue, in two tabs. Each can be **the game's**
+   (the intro with your Title screen page changes; the history of Grannvale
+   on the world map), **Skip it** (straight to the title screen; straight to
+   the Prologue's title card) or **My scenes**. For a new game you can also
+   leave out the Jugdral chronology. Press Start in the game to skip to the
+   end, as in the original.
+
+   A scene has:
+
+   | part | what you can do |
+   |---|---|
+   | Length, fades | seconds on screen, fade in and fade out |
+   | Music | a song to start (or keep what is playing), fade it out at the end |
+   | Picture | 256 × 256 (the screen shows 256 × 224), 512 × 256 or 256 × 512; 105 colours and 768 tiles |
+   | Camera | from / to: the part of the picture at the screen's top left at the start and the end (presets pan across a wide or tall picture); or a drift in pixels a second that repeats the picture, for skies |
+   | Layer in front | a second picture, transparent where the first shows (45 colours, 256 tiles; the first then has 60), with its own camera |
+   | Captions | one line each near the bottom, faded in and out between two times |
+   | Sprites | a sprite sheet (its pictures side by side, up to 64 × 64 each, 15 colours), frames a second, from / to on the screen while it shows; up to 8 a scene, 128 pieces of 16 × 16 in all |
+
+   **▶ Play** shows the scene as the game will (from the pictures as
+   converted); the slider scrubs through it. Kept as `openings.json` and
+   `openings/<scene>_l0.png`, `_l1.png`, `_s0.png`… The game plays them with
+   a small player the build adds to your ROM.
+
+18. On the Project page, **Add unit stats to the map box** puts the PC port's
    MT / HIT / AS / AVO box into the ROMs and patches you build, so players
    on emulators get it too (the port can still switch it off).
 

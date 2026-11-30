@@ -40,6 +40,7 @@ import fe4locations                # noqa: E402
 import fe4conds                    # noqa: E402
 import fe4captions                 # noqa: E402
 import fe4story                    # noqa: E402
+import fe4opening                  # noqa: E402
 import fe4sprites                  # noqa: E402
 import fe4walk                     # noqa: E402
 import fe4mapbattle                # noqa: E402
@@ -56,7 +57,7 @@ import fe4skillanim                # noqa: E402
 from fe4project import Project, load_settings, save_settings   # noqa: E402
 
 APP = 'Builder of the Holy War'
-VERSION = '1.9'
+VERSION = '2.0'
 STATIC = os.path.join(KIT, 'studio')
 
 # ---------------------------------------------------------------- state
@@ -447,6 +448,85 @@ def api_storypics(b, q):
     return {'ok': True, 'note': note}
 
 
+# ---------------------------------------------------------------- custom openings (2.0)
+def openings_data():
+    p = project()
+    blob = p.blob(fe4opening.FILE).data if p else None
+    return fe4opening.parse(blob)
+
+
+def _opening_reader(p):
+    return lambda rel: p.blob(rel).data
+
+
+def _openings_scene(data, sid):
+    for part in ('intro', 'newgame'):
+        for sc in data[part]['scenes']:
+            if sc['id'] == sid:
+                return sc
+    return None
+
+
+def api_openings(b, q):
+    """GET: the project's openings (openings.json), what each picture came to, the songs.
+    POST {data}: the whole openings.json (one undo step)."""
+    p = need_project()
+    if not b:
+        data = openings_data()
+        try:
+            data = fe4opening.validate(data)      # every field there, as the page expects
+        except (ValueError, TypeError):
+            pass
+        songs = []
+        try:
+            m = api_music({}, {})
+            for sg in m['songs']:
+                if sg['kind'] == 'sound':
+                    continue
+                label = sg['name'] or (sg['uses'][0] if sg['uses'] else '')
+                songs.append({'n': sg['n'], 'label': '%d%s' % (sg['n'], ' · ' + label if label else '')})
+        except (ValueError, KeyError):
+            songs = [{'n': n, 'label': str(n)} for n in range(1, 161)]
+        try:
+            notes = fe4opening.notes(p.path, data, _opening_reader(p))
+        except ValueError as e:
+            notes = {'error': str(e)}
+        return {'data': data, 'notes': notes, 'songs': songs,
+                'have': sorted(rel.split('/', 1)[1] for rel in p.blobs_in(fe4opening.FOLDER)) if hasattr(p, 'blobs_in') else None}
+    data = fe4opening.validate(b.get('data') or {})
+    p.set_blob(fe4opening.FILE, fe4opening.dump(data))
+    return {'ok': True, 'notes': fe4opening.notes(p.path, data, _opening_reader(p))}
+
+
+def api_openingpic(b, q):
+    """POST {id, slot ('l0', 'l1', 's0'..'s7'), png (base64)} or {id, slot, reset: true}."""
+    p = need_project()
+    sid, slot = str(b.get('id', '')), str(b.get('slot', ''))
+    if not sid.isalnum() or slot not in ('l0', 'l1') + tuple('s%d' % i for i in range(8)):
+        raise ValueError('No such picture.')
+    rel = f'{fe4opening.FOLDER}/{sid}_{slot}.png'
+    if b.get('reset'):
+        p.set_blob(rel, None)
+        return {'ok': True}
+    try:
+        data = base64.b64decode(b['png'])
+        fe4gfx.read_png(data)
+    except Exception:  # noqa: BLE001
+        raise ValueError('That file could not be read as a PNG picture.')
+    sc = _openings_scene(openings_data(), sid)
+    if sc and slot[0] == 'l':
+        i = int(slot[1])
+        if i < len(sc['layers']):
+            w, h = sc['layers'][i]['size']
+            rows, limit = fe4opening.layer_rows(min(2, len(sc['layers'])), i)
+            fe4story.convert(fe4opening.layer_spec(w, h, rows, limit), data)   # ValueError: why it doesn't fit
+    p.set_blob(rel, data)
+    note = None
+    if sc:
+        note = fe4opening.notes(p.path, {'intro': {'scenes': [sc]}, 'newgame': {'scenes': []}}, _opening_reader(p)).get(sid)
+    return {'ok': True, 'note': note}
+
+
 def chaptitle_data():
     p = project()
     blob = p.blob(fe4chaptitle.FILE).data if p else None
@@ -827,6 +907,21 @@ class Handler(BaseHTTPRequestHandler):
                     data = skill_icon_image(path[len('/gfx/skillicon/'):].rsplit('.png', 1)[0],
                                             max(1, min(int(q.get('s', ['1'])[0]), 6)))
             except ValueError:
+                return self._send(404, 'no')
+            return self._send(200, data, 'image/png', cache='c' in q) if data else self._send(404, 'no')
+        if path.startswith('/gfx/opening/'):
+            q = parse_qs(u.query)
+            name = path.rsplit('/', 1)[1].split('.')[0]
+            sid, _, slot = name.partition('_')
+            try:
+                with lock:
+                    p = need_project()
+                    if q.get('src', ['file'])[0] == 'game' and slot in ('l0', 'l1'):
+                        sc = _openings_scene(openings_data(), sid)
+                        data = fe4opening.layer_png(p.path, sc, int(slot[1]), _opening_reader(p)) if sc else None
+                    else:
+                        data = p.blob(f'{fe4opening.FOLDER}/{sid}_{slot}.png').data
+            except (ValueError, RuntimeError, KeyError, IndexError):
                 return self._send(404, 'no')
             return self._send(200, data, 'image/png', cache='c' in q) if data else self._send(404, 'no')
         if path.startswith('/gfx/story/'):
@@ -6923,7 +7018,7 @@ def api_newchar(b, q):
 
 API = {('GET', 'session'): api_session, ('POST', 'ping'): api_ping, ('GET', 'table'): api_table,
        ('POST', 'tables'): api_tables, ('POST', 'set'): api_set, ('POST', 'undo'): api_undo,
-       ('GET', 'chaptitle'): api_chaptitle, ('POST', 'sites'): api_sites, ('POST', 'newchar'): api_newchar, ('POST', 'newarmy'): api_newarmy, ('POST', 'arrival'): api_arrival, ('GET', 'opening'): api_opening, ('POST', 'opening'): api_opening, ('POST', 'chaptitle'): api_chaptitle_set, ('GET', 'captions'): api_captions, ('GET', 'storypics'): api_storypics, ('POST', 'storypics'): api_storypics, ('POST', 'captions'): api_captions,
+       ('GET', 'chaptitle'): api_chaptitle, ('POST', 'sites'): api_sites, ('POST', 'newchar'): api_newchar, ('POST', 'newarmy'): api_newarmy, ('POST', 'arrival'): api_arrival, ('GET', 'opening'): api_opening, ('POST', 'opening'): api_opening, ('POST', 'chaptitle'): api_chaptitle_set, ('GET', 'captions'): api_captions, ('GET', 'storypics'): api_storypics, ('GET', 'openings'): api_openings, ('POST', 'openings'): api_openings, ('POST', 'openingpic'): api_openingpic, ('POST', 'storypics'): api_storypics, ('POST', 'captions'): api_captions,
        ('POST', 'redo'): api_redo, ('POST', 'save'): api_save, ('POST', 'open'): api_open,
        ('POST', 'rom'): api_set_rom, ('POST', 'new'): api_new_project, ('GET', 'job'): api_job,
        ('POST', 'build'): api_build, ('GET', 'battleanims'): api_battleanims, ('GET', 'battleinfo'): api_battleinfo,

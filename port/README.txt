@@ -1,8 +1,9 @@
-Fire Emblem: Genealogy of the Holy War - PC port (fe4port) 1.0.1
-=================================================================
+Fire Emblem: Genealogy of the Holy War - PC port (fe4port) 1.1
+===============================================================
 
-Version 1.0.1. 1.0 was the first public release (test builds were numbered
-up to 0.15). 1.0.1 fixes widescreen: units in the extra area of the map (both
+Version 1.1: Select on a unit's status screen shows its growth rates (see
+"Growth rates" below). 1.0 was the first public release (test builds were
+numbered up to 0.15). 1.0.1 fixed widescreen: units in the extra area of the map (both
 armies) are drawn now, the extra area no longer goes black on maps with area
 flags (chapters 2-5 and 7-11), and battle backgrounds no longer show a black
 edge when the battle camera pans.
@@ -60,9 +61,9 @@ and is saved in fe4port.ini.
                 size 1x-6x, smooth scaling, vsync, FPS counter
   Audio ....... volume, mute, custom music (on/off, its volume, the song
                 playing now, open the music folder, look for new files)
-  Enhancements  unit stats in the map box, fast-forward on/off and speed,
-                automatic speed-ups, the rank and love trackers, pause while
-                the menu is open
+  Enhancements  unit stats in the map box, growth rates on the status
+                screen, fast-forward on/off and speed, automatic speed-ups,
+                the rank and love trackers, pause while the menu is open
   Controls .... click a box, then press the key or gamepad button you want
   Cheats ...... restore HP, gold, EXP for the unit under the cursor or the
                 whole army
@@ -235,6 +236,25 @@ keeps its normal tempo and pitch. Sound effects also play at normal speed,
 so at high speeds they can trail behind the action or cut each other off.
 Set the speed (2x-8x, default 4x) in the menu (Enhancements). Frames
 that are skipped aren't drawn, which keeps fast-forward cheap to run.
+
+Growth rates
+------------
+On a unit's status screen (X on a unit), press Select: the first page's
+numbers turn into the unit's growth rates, the chance in % that each stat
+goes up at a level-up, drawn in the game's own lettering; HP shows its
+growth in place of its points and the "Fighting Skill" heading reads
+"Growth Rates". L / R go through your units with the growth rates still
+showing; Select again (or turning the page, or leaving) brings the normal
+numbers back.
+
+  Your units, named bosses .... their own growth rates (FE4 uses only these)
+  Second-generation children .. what they inherited from their parents
+  Generic soldiers ............ their class's growth rates (no Luck growth)
+
+The rates are read from the game itself, so a hack's or the randomizer's
+growth rates show as they are. Menu > Enhancements > Status screen switches
+it off.
+
 
 Rank tracker
 ------------

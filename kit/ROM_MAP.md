@@ -1621,6 +1621,71 @@ editor's opening builder writes (each verified on the Prologue in lsrun):
 - Free space at `$xx:0000` is never handed out: the decompression queue takes a `$xx:0000` source for
   "no job", and the first new message used to land at `$70:0000`.
 
+### Custom openings and the game's state machine (editor 2.0)
+
+Verified in lsrun: a custom intro (two scenes: a panned 512-wide picture, a layer in front, captions, an
+animated sprite moving across) then the title; Start skips to the title; New Game with the chronology skipped
+plays custom scenes, then the Prologue's title card and the chapter as usual; the editor's self-test ROM the same.
+
+**State machine.** `$0300` = mode, `$0302` = step, `$0304` = sub-step. Every NMI, `$80:9BA9` calls the routine
+of step `$0302`, then of mode `$0300`, from the table at `$80:9B01` (3-byte pointers, entry n at `$80:9B01 + 3n`;
+a pointer with bank `$7D` is a "go to step" instead). Modes seen: 0 opening and title, 1 start-up, 4 title menu,
+chronology and chapter title card (`$91:D61B` runs sub-steps from the table at `$91:D62A`), 7 a unit's status
+screen (step 8 opening it, 9 showing it; `$0304` = page 0 Fighting Skill, 1 Personal Data, 2 Holy Blood), $0D
+world map narration, $10 the map. Steps `$1C`-`$1F` point at `$9F:FACC` (zeros): unused; the kit's player is `$1C`.
+
+**Handlers.** `$00D3` = the NMI's handler (via `JMP ($00D3)` at `$80:81D7`), `$00D7` = the main loop's (via
+`JMP ($00D7)` at `$80:8EF3`, return address on the stack, so an RTS in bank `$80`). The common ones: NMI
+`$80:F560` (VRAM queue `$80:A34F`, OAM from `$1C00` and colours from `$0100` `$80:807C`, HDMA `$80:A328`,
+registers from the direct page `$80:80C3`, joypad `$80:8002` into `$E4` held / `$E8` pressed, `$80:9BA9`, then
+`$80:826E`, which hides every sprite: sprites must be written in the main loop); main loop `$80:9D4F` (reset check,
+the decompression queue `$80:A5E9`, `$80:9903`).
+
+| direct page | register | direct page | register |
+|---|---|---|---|
+| `$70` | INIDISP (brightness; bit 7 = blank) | `$96` / `$97` | TM / TS |
+| `$71` | OBSEL | `$9A` / `$9B` | CGWSEL / CGADSUB |
+| `$74` | BGMODE | `$9D`-`$9F` | COLDATA |
+| `$76`-`$79` | BG1SC-BG4SC | `$7F` / `$81` | BG1 H / V scroll (words; V is written minus 1) |
+| `$7A` / `$7B` | BG12NBA / BG34NBA | `$83` / `$85`, `$87` / `$89` | BG2, BG3 scroll |
+
+**Decompression queue** `$80:A637`: source in `$24`-`$26`, destination in `$27`-`$29`; done by the main loop
+(`$0448` = 0 when empty), or at once when the screen is blanked (`$70` bit 7). **Task** `$82:8364` with `$0ECF` =
+an init routine in bank `$80` (and `$033F` = 2): fades the screen out if needed, then `$80:A9D4` makes `$0ECF` the
+main loop's handler (deferred while `$171A` bit 4 is set). Start one with `$62`/`$64` = `$8364`/`$82`, `JSL $82:801C`.
+
+**The intro.** After the Nintendo screen the fade task reaches `$80:C0B6` (`PHP; LDA #$0000`: play the opening,
+`$7F:D8B9` = 0), or `$80:C0BC` (`$7F:D8B9` = 1: straight to the title; also after a game over or reset). Mode 0's
+steps `$1A` (`$9B:DC24`, set-up) and `$1B` (`$9B:DCBB`, every frame) run the opening's timeline at `$97:EC63`:
+blocks of `[frame word] commands FF`, a command being `80|n ptr24` (call ptr with A = n) or `ch ptr24` (start the
+per-frame routine of channel ch, 0-15); `$95:F248` loads the next record of the graphics list. Start: `$95:F13C`.
+
+**New game.** The title menu's choice table `$91:D899` (New Game = entry 4: sub-step `$1C`, the Jugdral
+chronology; `$22` skips it, as Start does there at `$91:E755`). Sub-step `$29` (`$91:D69B`) runs the world map
+narration script of the chapter (`$8D:FC56` + 2 x `$0D6A`; 0 = the history of Grannvale). Narration ops: `$4F`
+(`$91:CC15`) enters the world map (`$0ECF` = `$80:B3A2`), `$50` (`$91:CC31`) ends it: `$0ECF` = `$80:F2BE` (the
+chapter title card), `$033F` = 2, task `$82:8364`.
+
+**The kit's player** (fe4player.py; code in free space, run through the `$30`-`$3D` mirror so the low 8 KB is
+WRAM): step `$1C` pointed at it; `$80:C0B6` → `JML` to its intro entry; narration script 0 → `45 <entry> FD FF FF`
+(written over the game's, bank `$8D` has no free space); `$80:FC00` = `JSL main; JMP $9D4F` (the main-loop
+handler while it plays: sprites). State at `$7E:F800`-`$7E:FAFF`, decompression into `$7F:0100`. The end (or
+Start) does what op `$50` does, with `$80:C0BC` (title) or `$80:F2BE` (chapter). Skip options: `$80:C0B8` = 1
+(intro straight to the title), narration script 0 = `50 FF FF`, `$91:D89D` = `$22` (no chronology).
+Scene VRAM: BG1 tiles `$0000`, BG2 `$3000`, sprites `$4000` (OBSEL `$62`: 16 x 16 / 32 x 32), caption tiles
+`$6000`, maps `$6800` / `$7000` / `$7800`; captions on BG3 (2 bpp, colours 1-3, priority) rows 25-26.
+
+### The status screen's numbers (PC port 1.1: growth rates)
+
+A unit's status screen (X on a unit): mode `$0300` = 7, step `$0302` = 9, page `$0304`; the unit is the handle in
+`$056F` (L / R change it). Its text is BG3 (2 bpp, map `$5800`, tiles `$4000` on the Prologue's): big digits are
+tiles `$120` + d (top half) and `$130` + d (bottom), palette 6 with priority (`$3920` = "0": colour 2 letter,
+1 outline, 3 shadow); `$107` is a small "%". "Fighting Skill" = tiles `$60`-`$69` / `$70`-`$79` at rows 11-12,
+columns 3-12 (palette 1); the stats' values end at column 11 on rows 13-26 (two rows each); HP "33/33" is at
+rows 7-8, columns 5-9. Growth rates: personal record (ROM record + 13, or a child's block in RAM) + 7 = HP,
++8..+14 Str Mag Skl Spd Def Res Lck; generic units (handle type 3, record + 1 at handle +10) level with their
+class's (`$83:8FC5` + 31 x class: +8 HP, +9..+14 Str..Res).
+
 ### The opening's story layers (editor 1.9; the paintings 1.8)
 
 Verified in lsrun (1.8: the four paintings; 1.9: the five other layers replaced at once, each shown in place; the

@@ -49,14 +49,25 @@ def default():
             'newgame': {'chronology': 'game', 'mode': 'game', 'scenes': []}}
 
 
-def load(proj):
-    p = os.path.join(proj, FILE)
+def parse(blob):
     d = default()
-    if os.path.exists(p):
-        got = json.load(open(p, encoding='utf-8'))
+    if blob:
+        got = json.loads(blob)
         for k in ('intro', 'newgame'):
             d[k].update(got.get(k) or {})
     return d
+
+
+def load(proj):
+    p = os.path.join(proj, FILE)
+    return parse(open(p, encoding='utf-8').read() if os.path.exists(p) else None)
+
+
+def disk_reader(proj):
+    def read(rel):
+        p = os.path.join(proj, *rel.split('/'))
+        return open(p, 'rb').read() if os.path.exists(p) else None
+    return read
 
 
 def dump(data):
@@ -94,15 +105,19 @@ def _cached(proj, key, data, fn):
     return out
 
 
-def convert_layer(proj, scene, i):
+def pic(scene, slot):
+    return f"{FOLDER}/{scene['id']}_{slot}.png"
+
+
+def convert_layer(proj, scene, i, read=None):
     """(layer {'tiles', 'map', 'pals'}, note) of scene layer i, or None when it has no picture."""
+    read = read or disk_reader(proj)
     lays = scene.get('layers') or []
-    p = os.path.join(proj, FOLDER, f"{scene['id']}_l{i}.png")
-    if i >= len(lays) or not os.path.exists(p):
+    data = read(pic(scene, 'l%d' % i)) if i < len(lays) else None
+    if not data:
         return None
     w, h = lays[i].get('size') or (256, 256)
     rows, limit = layer_rows(min(2, len(lays)), i)
-    data = open(p, 'rb').read()
     spec = layer_spec(w, h, rows, limit)
 
     def go():
@@ -121,18 +136,19 @@ def _sheet_cells(px, w, x0, y0, fw, fh):
     return cells
 
 
-def convert_sprites(proj, scene):
+def convert_sprites(proj, scene, read=None):
     """All sprites of a scene: {'tiles': OBJ bytes, 'pals': {colour: SNES}, 'actors': [actor bytes ...]},
     note.  Pieces are 16 x 16; piece k uses OBJ tiles t, t+1, t+16, t+17 with t = (k % 8) * 2 + (k // 8) * 32."""
+    read = read or disk_reader(proj)
     sprites = scene.get('sprites') or []
     pieces, where = [], {}
     actors, pals, notes = [], {}, []
     for si, sp in enumerate(sprites[:8]):
-        p = os.path.join(proj, FOLDER, f"{scene['id']}_s{si}.png")
-        if not os.path.exists(p):
+        data = read(pic(scene, 's%d' % si))
+        if not data:
             actors.append(None)
             continue
-        w, h, raw = G.read_png(open(p, 'rb').read())
+        w, h, raw = G.read_png(data)
         px = [None if a < 128 else G.snes_color((r, g, b)) for r, g, b, a in raw]
         fw, fh = sp.get('frame') or (w, h)
         fw, fh = max(16, fw // 16 * 16), max(16, fh // 16 * 16)
@@ -379,18 +395,78 @@ def compile_scenes(proj, scenes, out, first_fade=False):
     return bytes(code)
 
 
-def notes(proj, data):
+def notes(proj, data, read=None):
     """Per scene: what each picture came to (for the editor)."""
     out = {}
     for part in ('intro', 'newgame'):
         for sc in data[part].get('scenes') or []:
             n = {'layers': [], 'sprites': None}
             for i in range(min(2, len(sc.get('layers') or []))):
-                got = convert_layer(proj, sc, i)
+                got = convert_layer(proj, sc, i, read)
                 n['layers'].append(got[1] if got else None)
             if sc.get('sprites'):
-                n['sprites'] = convert_sprites(proj, sc)[1]
+                n['sprites'] = convert_sprites(proj, sc, read)[1]
             out[sc['id']] = n
+    return out
+
+
+def layer_png(proj, scene, i, read=None):
+    """The layer as the game will show it (a PNG), or None."""
+    got = convert_layer(proj, scene, i, read)
+    if not got:
+        return None
+    layer = got[0]
+    w, h = (scene['layers'][i].get('size') or (256, 256))
+    spec = dict(layer_spec(w, h, (1,), 1))
+    return ST.png(layer, 1, spec)
+
+
+def validate(data):
+    """Checks openings.json from the editor; returns the cleaned data."""
+    out = default()
+    for part in ('intro', 'newgame'):
+        src = data.get(part) or {}
+        o = out[part]
+        mode = src.get('mode', 'game')
+        if mode not in ('game', 'skip', 'custom'):
+            raise ValueError('Unknown choice for the opening.')
+        o['mode'] = mode
+        if part == 'newgame':
+            o['chronology'] = 'skip' if src.get('chronology') == 'skip' else 'game'
+        scenes = []
+        for sc in (src.get('scenes') or [])[:24]:
+            sid = str(sc.get('id', ''))
+            if not sid.isalnum() or len(sid) > 12:
+                raise ValueError('A scene has a bad id.')
+            c = {'id': sid, 'name': str(sc.get('name', ''))[:60],
+                 'seconds': max(1.0, min(120.0, float(sc.get('seconds') or 6))),
+                 'fade_in': max(0.0, min(10.0, float(sc.get('fade_in', 1.0)))),
+                 'fade_out': max(0.0, min(10.0, float(sc.get('fade_out', 1.0)))),
+                 'song': max(0, min(160, int(sc.get('song') or 0))), 'music_fade': bool(sc.get('music_fade')),
+                 'layers': [], 'captions': [], 'sprites': []}
+            for L in (sc.get('layers') or [])[:2]:
+                size = tuple(int(v) for v in (L.get('size') or (256, 256)))
+                if size not in SC_SIZE:
+                    raise ValueError('A picture can be 256 x 256, 512 x 256 or 256 x 512.')
+                pt = lambda k, d: [int(v) for v in (L.get(k) or d)][:2]  # noqa: E731
+                c['layers'].append({'size': list(size), 'from': pt('from', (0, 0)), 'to': pt('to', L.get('from') or (0, 0)),
+                                    'drift': [max(-200, min(200, float(v))) for v in (L.get('drift') or (0, 0))][:2],
+                                    'fit': str(L.get('fit', ''))[:10]})
+            for cap in (sc.get('captions') or [])[:16]:
+                px = str(cap.get('px', ''))
+                parse_cap(px)
+                c['captions'].append({'text': str(cap.get('text', ''))[:120], 'px': px,
+                                      'start': max(0.0, float(cap.get('start', 0))), 'end': max(0.0, float(cap.get('end', c['seconds']))),
+                                      'look': cap.get('look') if isinstance(cap.get('look'), dict) else None})
+            for sp in (sc.get('sprites') or [])[:8]:
+                c['sprites'].append({'frame': [max(16, min(64, int(v))) for v in (sp.get('frame') or (32, 32))][:2],
+                                     'frames': max(1, min(16, int(sp.get('frames') or 1))),
+                                     'fps': max(1.0, min(60.0, float(sp.get('fps') or 8))),
+                                     'from': [int(v) for v in (sp.get('from') or (0, 0))][:2],
+                                     'to': [int(v) for v in (sp.get('to') or sp.get('from') or (0, 0))][:2],
+                                     'start': max(0.0, float(sp.get('start', 0))), 'end': max(0.0, float(sp.get('end', c['seconds'])))})
+            scenes.append(c)
+        o['scenes'] = scenes
     return out
 
 

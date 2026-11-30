@@ -691,7 +691,7 @@ extern "C" int menu_frame(MenuState* st) {
         static const char* rows[][2] = {
           { "F1 / Esc / right stick click", "open or close this menu" },
           { "F5 / F7", "save / load state" }, { "F6 / F8", "previous / next state slot" },
-          { "Tab (hold), right trigger", "fast-forward" }, { "F3", "fast-forward on/off" }, { "F9", "rank tracker on/off" }, { "F10", "love tracker on/off" },
+          { "Tab (hold), right trigger", "fast-forward" }, { "F3", "fast-forward on/off" }, { "F9", "rank tracker on/off" }, { "F10", "love tracker on/off" }, { "Select (status screen)", "growth rates" },
           { "F4", "widescreen on/off" }, { "F2", "square pixels / TV shape" },
           { "F11, Alt+Enter", "fullscreen" }, { "P", "pause" },
           { "Gamepad buttons", "by default by position, as on a SNES pad:" }, { "", "right = A, bottom = B, top = X, left = Y" }, { "", "(change them under Controls)" },

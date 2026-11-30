@@ -3,6 +3,20 @@
 //   node dev/pagetour.js URL SHOTDIR        (URL = the editor's address with its #token)
 const { chromium } = require('playwright');
 const fs = require('fs');
+const zlib = require('zlib');
+const os = require('os');
+const path = require('path');
+
+// a small RGBA PNG for the picture choosers
+function png(w, h, f) {
+  const crcT = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; crcT[n] = c >>> 0; }
+  const crc = b => { let c = 0xFFFFFFFF; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  const chunk = (t, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
+  const raw = Buffer.alloc((w * 4 + 1) * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const [r, g, b, a] = f(x, y); raw.set([r, g, b, a], y * (w * 4 + 1) + 1 + x * 4); }
+  const ih = Buffer.alloc(13); ih.writeUInt32BE(w, 0); ih.writeUInt32BE(h, 4); ih[8] = 8; ih[9] = 6;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ih), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
 
 (async () => {
   const [url, shots] = process.argv.slice(2);
@@ -20,7 +34,7 @@ const fs = require('fs');
   const go = async page => { where = page; await p.evaluate(h => { location.hash = h; }, token + '/' + page); await p.waitForTimeout(3500); };
   const closeCards = async () => { for (let i = 0; i < 3; i++) { await p.keyboard.press('Escape'); await p.waitForTimeout(150); } };
   const pages = ['home', 'characters', 'skills', 'love', 'classes', 'maps', 'events', 'items', 'armies',
-    'portraits', 'sprites', 'battle', 'music', 'title'];
+    'portraits', 'sprites', 'battle', 'music', 'title', 'openings'];
   for (const pg of pages) {
     await go(pg);
     await p.screenshot({ path: `${shots}/${pg}.png` });
@@ -95,6 +109,35 @@ const fs = require('fs');
     await p.waitForTimeout(500);
   }
   await p.screenshot({ path: `${shots}/timeline.png` });
+  // openings: a scene with a picture, a caption and a sprite, played
+  await go('openings');
+  where = 'openings: my scenes';
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tour-'));
+  const picF = path.join(tmp, 'pic.png'), sprF = path.join(tmp, 'spr.png');
+  fs.writeFileSync(picF, png(320, 200, (x, y) => [x % 256, y, (x * y) % 256, 255]));
+  fs.writeFileSync(sprF, png(64, 32, (x, y) => Math.abs((x % 32) - 16) + Math.abs(y - 16) < 12 ? [255, x < 32 ? 200 : 60, 0, 255] : [0, 0, 0, 0]));
+  await p.click('label.opchoice:has-text("My scenes")'); await p.waitForTimeout(800);
+  const nBefore = await p.$$eval('.opscene', x => x.length);
+  await p.click('button:has-text("+ Add a scene")'); await p.waitForTimeout(1200);
+  where = 'openings: picture';
+  let fc = p.waitForEvent('filechooser');
+  await p.click('.opscene:last-of-type button:has-text("Choose a picture")');
+  await (await fc).setFiles(picF); await p.waitForTimeout(1200);
+  await p.click('.opdlg button:has-text("Use this picture")');
+  await p.waitForSelector('.opscene:last-of-type .opthumb', { timeout: 120000 }).catch(() => problems.push(`${where}: no picture after choosing one`));
+  where = 'openings: caption';
+  await p.click('.opscene:last-of-type button:has-text("+ Add a caption")'); await p.waitForTimeout(1500);
+  where = 'openings: sprite';
+  fc = p.waitForEvent('filechooser');
+  await p.click('.opscene:last-of-type button:has-text("+ Add a sprite")');
+  await (await fc).setFiles(sprF); await p.waitForTimeout(3000);
+  where = 'openings: play';
+  await p.click('.opscene:last-of-type .opplay button'); await p.waitForTimeout(2500);
+  const nAfter = await p.$$eval('.opscene', x => x.length);
+  if (nAfter !== nBefore + 1) problems.push(`openings: ${nAfter} scenes after adding one to ${nBefore}`);
+  if (!(await p.$('.opscene:last-of-type .opsprthumb'))) problems.push('openings: the sprite is not listed');
+  await p.screenshot({ path: `${shots}/openings_scene.png` });
+  fs.rmSync(tmp, { recursive: true, force: true });
   // Check my hack
   where = 'Check my hack';
   await p.click('#btnCheck');
