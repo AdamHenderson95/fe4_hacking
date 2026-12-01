@@ -1,5 +1,5 @@
 // Maps: paint chapter maps with the game's own tiles; drag castles, villages and units into place.
-import { api, h, app, toast, refreshSession, go, setField, watchJob } from '../app.js';
+import { api, h, app, toast, refreshSession, go, setField, watchJob, registerOpener, here } from '../app.js';
 import { openEventAt, openTimeline } from './events.js';
 import { mapActions } from './mapcards.js';
 
@@ -31,6 +31,8 @@ export function setMapChapter(ch, list, cell) {
   if (list !== undefined && list !== null) st.focusList = list;
   if (cell) st.focusCell = cell;           // {x, y, row?}: scroll there and select it once the map is drawn
 }
+
+registerOpener('maps', t => { if (t.ch !== undefined && t.ch !== null) setMapChapter(t.ch, t.list, t.cell); });
 
 export async function mapsPage(root) {
   const { maps } = await api('maps');
@@ -115,6 +117,7 @@ export async function mapsPage(root) {
   async function load() {
     view.classList.add('loading');
     M = await api('map?ch=' + st.ch);
+    here(maps.find(m => m.ch === st.ch)?.title || '', { page: 'maps', ch: st.ch });
     atlas = await loadImage(`/gfx/tiles/${st.ch}.png${M.tilesVer && M.tilesVer !== 'rom' ? '?c=' + M.tilesVer : ''}`);
     view.classList.remove('loading');
     const used = [...new Set(M.terrain)].sort((a, b) => a - b);

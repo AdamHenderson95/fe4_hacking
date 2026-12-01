@@ -1,0 +1,236 @@
+// Builder of the Holy War 2.1: search (Ctrl+K) and the My changes panel.
+import { api, h, toast, app, openTarget, refreshSession, loadTables, rerender, ACTIONS, PAGE_LIST, setSetting } from './app.js';
+
+// ---------------------------------------------------------------- search
+let index = null;
+
+const fold = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+function score(e, words) {
+  const label = fold(e.label), all = fold(`${e.label} ${e.kind} ${e.sub || ''}`);
+  let sc = 0;
+  for (const w of words) {
+    const i = all.indexOf(w);
+    if (i < 0) return -1;
+    sc += label.startsWith(w) ? 30 : label.includes(' ' + w) ? 20 : label.includes(w) ? 10 : 2;
+  }
+  return sc - label.length / 100;
+}
+
+export async function openSearch(initial = '') {
+  if (document.querySelector('.modal.kdlg')) { document.querySelector('.kdlg input')?.focus(); return; }
+  const input = h('input', { class: 'kinput', type: 'search', placeholder: 'Find a character, item, class, chapter, song, line of dialogue, page or action…', 'aria-label': 'Search', value: initial, autocomplete: 'off', spellcheck: 'false' });
+  const list = h('div', { class: 'klist', role: 'listbox' });
+  const modal = h('div', { class: 'modal kdlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Search' },
+    h('div', { class: 'kbox' }, input, list,
+      h('div', { class: 'kfoot' }, h('span', {}, h('kbd', {}, '↑'), h('kbd', {}, '↓'), ' to choose · ', h('kbd', {}, 'Enter'), ' to open · ', h('kbd', {}, 'Esc'), ' to close'))));
+  const close = () => modal.remove();
+  modal.addEventListener('pointerdown', e => { if (e.target === modal) close(); });
+  document.body.append(modal);
+  input.focus();
+
+  const statics = () => [
+    ...PAGE_LIST().map(([key, title]) => ({ kind: 'Page', label: title, sub: '', t: { page: key } })),
+    ...Object.entries(ACTIONS).filter(([, a]) => !a.when || a.when()).map(([k, a]) => ({ kind: 'Action', label: a.label, sub: a.keys || '', t: { page: 'action', action: k } })),
+  ];
+  let results = [], cur = 0, talk = [], talkFor = '';
+  const draw = () => {
+    list.replaceChildren();
+    const all = results.concat(talk);
+    if (!all.length) { list.append(h('p', { class: 'kempty' }, input.value.trim() ? 'Nothing matches.' : 'Type to search.')); return; }
+    let last = null;
+    all.forEach((e, i) => {
+      if (e.kind !== last && (e.kind === 'Dialogue' || !results.slice(0, i).some(x => x.kind === e.kind))) {
+        list.append(h('div', { class: 'kgroup' }, e.kind === 'Dialogue' ? 'Dialogue' : e.group || e.kind));
+      }
+      last = e.kind;
+      const b = h('button', { class: 'kitem', role: 'option', 'aria-selected': String(i === cur), onclick: () => choose(e), onpointermove: () => { if (cur !== i) { cur = i; mark(); } } },
+        h('span', { class: 'kkind' }, e.kind), h('span', { class: 'klabel' }, e.label), e.sub ? h('span', { class: 'ksub' }, e.sub) : null);
+      list.append(b);
+    });
+    mark();
+  };
+  const mark = () => {
+    const items = list.querySelectorAll('.kitem');
+    items.forEach((b, i) => b.setAttribute('aria-selected', String(i === cur)));
+    items[cur]?.scrollIntoView({ block: 'nearest' });
+  };
+  const choose = e => { close(); openTarget(e.t); };
+  const run = () => {
+    const q = fold(input.value.trim()), words = q.split(/\s+/).filter(Boolean);
+    const pool = statics().concat(index || []);
+    if (!words.length) results = statics().slice(0, 12).map(e => ({ ...e, group: e.kind === 'Page' ? 'Pages' : 'Actions' }));
+    else {
+      results = pool.map(e => [score(e, words), e]).filter(([s]) => s >= 0).sort((a, b) => b[0] - a[0]).slice(0, 40).map(([, e]) => e);
+      // keep each kind together, kinds ordered by their best result
+      const order = [];
+      for (const e of results) if (!order.includes(e.kind)) order.push(e.kind);
+      results.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+    }
+    cur = 0;
+    if (input.value.trim().length < 3) talk = [];
+    draw();
+    findTalk();
+  };
+  let talkTimer;
+  const findTalk = () => {
+    clearTimeout(talkTimer);
+    const q = input.value.trim();
+    if (q.length < 3 || q === talkFor) return;
+    talkTimer = setTimeout(async () => {
+      try {
+        const r = await api('dsearch?q=' + encodeURIComponent(q));
+        if (input.value.trim() !== q) return;
+        talkFor = q;
+        talk = r.results.slice(0, 8).map(x => ({ kind: 'Dialogue', label: '“' + x.snippet.trim() + '”', sub: x.chapters.length ? x.chapters.map(c => c ? `Chapter ${c}` : 'Prologue').join(', ') : '', t: { page: 'events', q, ch: x.chapters[0] } }));
+        draw();
+      } catch (e) { /* no project yet */ }
+    }, 250);
+  };
+  input.addEventListener('input', run);
+  input.addEventListener('keydown', e => {
+    const n = results.length + talk.length;
+    if (e.key === 'ArrowDown') { e.preventDefault(); cur = Math.min(n - 1, cur + 1); mark(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); cur = Math.max(0, cur - 1); mark(); }
+    else if (e.key === 'Enter') { e.preventDefault(); const e2 = results.concat(talk)[cur]; if (e2) choose(e2); }
+    else if (e.key === 'Escape') { e.preventDefault(); close(); }
+  });
+  run();
+  if (app.session?.project) {
+    try { index = (await api('searchindex')).index; if (document.body.contains(modal)) run(); }
+    catch (e) { /* the pages and actions still work */ }
+  }
+}
+
+// ---------------------------------------------------------------- My changes
+const when = t => {
+  const d = new Date(t * 1000), now = new Date();
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (d.toDateString() === now.toDateString()) return `Today ${time}`;
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return `Yesterday ${time}`;
+  return `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${time}`;
+};
+
+export async function openChanges() {
+  let panel = document.querySelector('.chpanel');
+  if (panel) { panel.remove(); document.getElementById('btnChanges')?.setAttribute('aria-pressed', 'false'); return; }
+  document.getElementById('btnChanges')?.setAttribute('aria-pressed', 'true');
+  const body = h('div', { class: 'chbody' }, h('p', { class: 'hint' }, 'Looking…'));
+  const filter = h('input', { class: 'search', type: 'search', placeholder: 'Filter changes', 'aria-label': 'Filter changes' });
+  const closeBtn = h('button', { class: 'icon-btn', 'aria-label': 'Close', title: 'Close (Esc)' }, '×');
+  const count = h('span', { class: 'chcount' });
+  panel = h('aside', { class: 'chpanel', 'aria-label': 'My changes' },
+    h('div', { class: 'chhead' }, h('h2', {}, 'My changes ', count), closeBtn),
+    h('p', { class: 'sub chsub' }, 'Everything this project changes from the game as it comes.'),
+    filter, body);
+  closeBtn.onclick = () => openChanges();
+  panel.addEventListener('keydown', e => { if (e.key === 'Escape') openChanges(); });
+  panel.style.top = document.querySelector('.topbar').offsetHeight + 'px';
+  document.querySelector('.main').append(panel);
+  let data = null, timer = null;
+  const open = {};
+  async function load() {
+    clearTimeout(timer);
+    try { data = await api('changes'); } catch (e) { body.replaceChildren(h('p', { class: 'check-fail' }, e.message)); return; }
+    if (data.status === 'building' || data.status === 'missing') timer = setTimeout(() => { if (document.body.contains(panel)) load(); }, 2000);
+    draw();
+  }
+  function draw() {
+    body.replaceChildren();
+    if (data.status === 'building' || data.status === 'missing') {
+      count.textContent = '';
+      body.append(h('p', { class: 'hint' }, 'Reading the original game to compare with. This happens once and takes about 15 seconds…'));
+    } else if (data.status.startsWith('failed')) {
+      body.append(h('p', { class: 'check-fail' }, "Couldn't read the original game: " + data.status.slice(8)));
+    } else {
+      count.textContent = data.count ? String(data.count) : '';
+      const q = filter.value.trim().toLowerCase();
+      if (!data.count) body.append(h('p', { class: 'check-ok' }, 'No changes yet: this is the game as it comes.'));
+      for (const g of data.groups) {
+        const items = g.items.filter(it => !q || `${g.title} ${it.title} ${it.detail}`.toLowerCase().includes(q));
+        if (!items.length) continue;
+        const shown = open[g.page] || q ? items : items.slice(0, 8);
+        const sec = h('section', { class: 'chgroup' }, h('h3', {}, g.title, h('span', { class: 'chn' }, String(items.length))));
+        for (const it of shown) {
+          const undo = it.undo ? h('button', { class: 'btn btn-line btn-sm', title: 'Put this back the way the game has it (Ctrl+Z brings your change back)' }, 'Undo') : null;
+          if (undo) undo.onclick = async () => {
+            undo.disabled = true;
+            try {
+              const r = await api('changesundo', { id: it.id });
+              if (r.tables?.length) await loadTables(r.tables.filter(t => app.tables[t]), true);
+              await refreshSession();
+              await rerender();
+              toast('Put back as the game has it (Ctrl+Z brings your change back)');
+              load();
+            } catch (e) { undo.disabled = false; toast(e.message, true); }
+          };
+          sec.append(h('div', { class: 'chitem' },
+            h('div', { class: 'chtext' }, h('b', {}, it.title), h('span', {}, it.detail)),
+            h('div', { class: 'chbtns' }, h('button', { class: 'btn btn-line btn-sm', onclick: () => openTarget(it.link) }, 'Show'), undo)));
+        }
+        if (shown.length < items.length) sec.append(h('button', { class: 'linkbtn', onclick: () => { open[g.page] = true; draw(); } }, `Show all ${items.length}`));
+        body.append(sec);
+      }
+    }
+    // saved versions
+    const vs = data.versions || [];
+    const vsec = h('section', { class: 'chgroup chversions' }, h('h3', {}, 'Earlier versions'),
+      h('p', { class: 'hint' }, 'Saving keeps a copy of what it replaces, a version every five minutes or so (the last 40, in the project\'s .history folder).'));
+    if (!vs.length) vsec.append(h('p', { class: 'note' }, 'None yet: they start with your first save.'));
+    for (const v of vs.slice(0, 15)) {
+      const btn = h('button', { class: 'btn btn-line btn-sm' }, 'Go back to this');
+      btn.onclick = async () => {
+        if (!confirmBox(btn, `Put the project back as it was at ${when(v.time)}? How it is now is kept as a version too, so you can come back.`)) return;
+        try {
+          const r = await api('restore', { id: v.id });
+          app.tables = {};
+          await refreshSession();
+          await rerender();
+          toast(r.files ? `Back as it was at ${when(v.time)} (${r.files} file${r.files === 1 ? '' : 's'})` : 'Nothing to change: it was already like that');
+          load();
+        } catch (e) { toast(e.message, true); }
+      };
+      vsec.append(h('div', { class: 'chitem' }, h('div', { class: 'chtext' }, h('b', {}, when(v.time)), h('span', {}, v.restore ? 'Just before going back to an earlier version' : `${v.files} file${v.files === 1 ? '' : 's'} changed after this`)), h('div', { class: 'chbtns' }, btn)));
+    }
+    body.append(vsec);
+  }
+  // two clicks instead of a browser dialog: the first arms the button
+  function confirmBox(btn, msg) {
+    if (btn.dataset.armed) return true;
+    btn.dataset.armed = '1';
+    btn.textContent = 'Click again to go back';
+    btn.title = msg;
+    btn.classList.add('danger');
+    toast(msg);
+    setTimeout(() => { delete btn.dataset.armed; btn.textContent = 'Go back to this'; btn.classList.remove('danger'); }, 5000);
+    return false;
+  }
+  filter.oninput = draw;
+  panel._reload = load;
+  await load();
+}
+
+export function reloadChanges() { document.querySelector('.chpanel')?._reload?.(); }
+
+// ---------------------------------------------------------------- the ⋯ menu
+export function openMore(btn) {
+  document.querySelector('.moremenu')?.remove();
+  const s = app.session || {};
+  const row = (label, help, key, val) => {
+    const cb = h('input', { type: 'checkbox', checked: val ? true : null });
+    cb.onchange = () => setSetting(key, cb.checked);
+    return h('label', { class: 'morerow' }, cb, h('span', {}, h('b', {}, label), h('small', {}, help)));
+  };
+  const menu = h('div', { class: 'moremenu', role: 'dialog', 'aria-label': 'View options' },
+    row('Save automatically', 'Every change is saved a moment after you make it.', 'autosave', s.autosave),
+    row('Advanced view', 'Show game IDs, event bytes and message codes.', 'advanced', s.advanced));
+  const r = btn.getBoundingClientRect();
+  menu.style.top = `${r.bottom + 6}px`;
+  menu.style.right = `${innerWidth - r.right}px`;
+  document.body.append(menu);
+  const off = e => { if (!menu.contains(e.target) && e.target !== btn) { menu.remove(); removeEventListener('pointerdown', off, true); } };
+  addEventListener('pointerdown', off, true);
+  menu.addEventListener('keydown', e => { if (e.key === 'Escape') { menu.remove(); btn.focus(); } });
+  menu.querySelector('input').focus();
+}

@@ -1,6 +1,6 @@
 // Items, shops & villages: the weapon and ring tables, every copy of each item in the campaign,
 // castle-town shops, village rewards and the arena.
-import { api, h, app, toast, setField, loadTables, refreshSession, go } from '../app.js';
+import { api, h, app, toast, setField, loadTables, refreshSession, go, registerOpener, here, link } from '../app.js';
 import { openEventAt } from './events.js';
 
 const TYPES = ['Sword', 'Lance', 'Axe', 'Bow', 'Staff', 'Fire', 'Thunder', 'Wind', 'Light', 'Dark'];
@@ -25,6 +25,8 @@ const nice = s => String(s || '').replace(/\{[0-9A-F]{2}\}/g, m => NICE[m] ?? m)
 const st = { tab: 'items', item: null, q: '', ch: 1, arenaCh: 1 };
 try { Object.assign(st, JSON.parse(sessionStorage.getItem('fe4studio-items') || '{}')); } catch (e) { /* none */ }
 const remember = () => { try { sessionStorage.setItem('fe4studio-items', JSON.stringify(st)); } catch (e) { /* none */ } };
+
+registerOpener('items', t => { st.tab = t.tab || 'items'; if (t.item) st.item = t.item; if (t.type !== undefined) st.pendingType = t.type; st.q = ''; remember(); });
 
 export async function itemsPage(root) {
   await loadTables(['items', 'rings', 'item_instances', 'names', 'skills', 'locations', 'arena', 'units_generic', 'units_playable', 'units_children', 'classes']);
@@ -74,6 +76,12 @@ export async function itemsPage(root) {
     const where = u.chapters?.length ? u.chapters.map(c => CHAPTERS[c]).join(', ') : 'an event';
     return `given in ${where}${u.scene != null ? ` (scene ${u.scene})` : ''}`;
   }
+  // the same, with the names opening their editors
+  function useNode(u) {
+    if (u.kind === 'unit') return h('span', {}, link({ page: 'characters', group: u.table, row: u.row }, u.name, 'xlink inl'), ' starts with it');
+    if (u.kind === 'event' && u.file?.startsWith('ch')) return h('span', {}, useText(u), ' ', link({ page: 'events', ch: Number(u.file.slice(2, 4)), line: u.line }, 'Show', 'xlink inl'));
+    return h('span', {}, useText(u));
+  }
   async function refreshUse() { use = (await api('itemuse')).use; }
 
   // ------------------------------------------------------------ weapons & items
@@ -114,7 +122,8 @@ export async function itemsPage(root) {
       const [table, rowS] = (st.item || '').split(':');
       const row = Number(rowS);
       const r = T[table]?.rows[row];
-      if (!r) { sheetWrap.append(h('div', { class: 'empty' }, h('p', {}, 'Every weapon, staff and ring, and where each copy of it is in the campaign.'), h('p', {}, 'Choose an item on the left.'))); return; }
+      if (!r) { here('', { page: 'items', tab: 'items' }); sheetWrap.append(h('div', { class: 'empty' }, h('p', {}, 'Every weapon, staff and ring, and where each copy of it is in the campaign.'), h('p', {}, 'Choose an item on the left.'))); return; }
+      here(nice(r._name), { page: 'items', item: st.item });
       const ring = table === 'rings', staff = !ring && Number(r.category) === 1;
       const sheet = h('article', { class: 'sheet' });
       const nameRow = T.names.rows.findIndex(n => n.kind === 'item' && Number(n.id) === Number(r.id));
@@ -193,7 +202,7 @@ export async function itemsPage(root) {
         const typeSel = h('select', { class: 'in', 'aria-label': `Copy #${i} is a` }, allItems().map(it => h('option', { value: it.id, selected: Number(it.id) === Number(r.id) }, nice(it._name))));
         typeSel.onchange = async () => { try { await set('item_instances', x._row, 'item_type', typeSel.value, typeSel); drawList(); drawSheet(); toast(`Copy #${i} is now ${typeName(typeSel.value)}`); } catch (_) { /* shown */ } };
         box.append(h('div', { class: 'copy' }, h('b', {}, `#${i}`),
-          h('span', { class: us.length ? '' : 'sub' }, us.length ? us.map(useText).join('; ') : 'not used: no one starts with it, no shop sells it, no event gives it'),
+          h('span', { class: us.length ? '' : 'sub' }, us.length ? us.flatMap((u, k) => k ? ['; ', useNode(u)] : [useNode(u)]) : 'not used: no one starts with it, no shop sells it, no event gives it'),
           typeSel));
       }
       const spare = T.item_instances.rows.filter(x => !(use[x.instance] || []).length && Number(x.item_type) !== Number(r.id));
@@ -364,6 +373,12 @@ export async function itemsPage(root) {
   }
 
   function draw() {
+    if (st.pendingType !== undefined && st.pendingType !== null) {
+      const r = allItems().find(x => Number(x.id) === Number(st.pendingType));
+      if (r) st.item = `${r.table}:${r._row}`;
+      st.pendingType = null; remember();
+    }
+    if (st.tab !== 'items') here(TABS.find(x => x[0] === st.tab)?.[1] || '', { page: 'items', tab: st.tab });
     body.replaceChildren(st.tab === 'shops' ? shopsTab() : st.tab === 'arena' ? arenaTab() : itemsTab());
   }
   drawTabs(); draw();

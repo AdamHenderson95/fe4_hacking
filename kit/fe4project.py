@@ -317,7 +317,14 @@ class Project:
         return any(f.dirty for f in self._files())
 
     def save(self):
-        for f in self._files():
+        dirty = [f for f in self._files() if f.dirty]
+        if dirty and getattr(self, 'keep_versions', True):
+            try:
+                import fe4changes
+                fe4changes.backup_before_save(self.path, [os.path.relpath(f.path, self.path).replace(os.sep, '/') for f in dirty])
+            except OSError as e:                     # a full disk mustn't stop the save
+                print('no version kept:', e)
+        for f in dirty:
             f.save()
 
     # -- edits with undo

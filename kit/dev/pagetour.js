@@ -138,6 +138,40 @@ function png(w, h, f) {
   if (!(await p.$('.opscene:last-of-type .opsprthumb'))) problems.push('openings: the sprite is not listed');
   await p.screenshot({ path: `${shots}/openings_scene.png` });
   fs.rmSync(tmp, { recursive: true, force: true });
+  // search (Ctrl+K): a character, then a link to their class, Back and Forward
+  where = 'search';
+  await p.keyboard.press('Control+k'); await p.waitForTimeout(400);
+  await p.keyboard.type('sigurd'); await p.waitForTimeout(1200);
+  await p.screenshot({ path: `${shots}/search.png` });
+  await p.keyboard.press('Enter'); await p.waitForTimeout(3000);
+  if (!/Sigurd/.test(await p.textContent('#crumbHere'))) problems.push('search: Sigurd did not open');
+  where = 'links';
+  await p.click('.sheet .facts .xlink'); await p.waitForTimeout(2500);
+  if ((await p.textContent('#pageTitle')) !== 'Classes') problems.push('links: the class link did not open Classes');
+  await p.click('#btnBack'); await p.waitForTimeout(2500);
+  if (!/Sigurd/.test(await p.textContent('#crumbHere'))) problems.push('links: Back did not return to Sigurd');
+  await p.click('#btnFwd'); await p.waitForTimeout(2500);
+  if ((await p.textContent('#pageTitle')) !== 'Classes') problems.push('links: Forward did not return to the class');
+  for (const q of ['iron sword', 'chapter 3', 'pursuit', 'my changes']) {
+    await p.keyboard.press('Control+k'); await p.waitForTimeout(300);
+    await p.keyboard.type(q); await p.waitForTimeout(900);
+    if (!(await p.$('.kitem'))) problems.push(`search: nothing for "${q}"`);
+    await p.keyboard.press('Enter'); await p.waitForTimeout(3000);
+  }
+  // My changes (the search above opened it): every group draws; Show on the first change
+  where = 'My changes';
+  await p.waitForSelector('.chpanel .chitem, .chpanel .check-ok', { timeout: 60000 }).catch(() => problems.push('My changes: nothing listed'));
+  console.log('changes:', await p.$$eval('.chpanel .chitem', x => x.length));
+  await p.screenshot({ path: `${shots}/changes.png` });
+  const show = await p.$('.chpanel .chitem button:has-text("Show")');
+  if (show) { await show.click(); await p.waitForTimeout(3000); }
+  await p.click('#btnChanges'); await p.waitForTimeout(300);
+  // Advanced view on and off
+  where = 'Advanced view';
+  await p.click('#btnMore'); await p.locator('.moremenu input').nth(1).check(); await p.waitForTimeout(800);
+  if (!(await p.evaluate(() => document.body.classList.contains('adv')))) problems.push('Advanced view: did not turn on');
+  await p.locator('.moremenu input').nth(1).uncheck(); await p.waitForTimeout(800);
+  await p.keyboard.press('Escape');
   // Check my hack
   where = 'Check my hack';
   await p.click('#btnCheck');

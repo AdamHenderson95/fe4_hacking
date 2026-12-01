@@ -1,6 +1,6 @@
 # fe4kit: FE4 hacking toolkit (Project Naga ROM)
 
-**Builder of the Holy War 2.0** (1.0 was the first public release; test
+**Builder of the Holy War 2.1** (1.0 was the first public release; test
 builds were numbered up to v57, and the "kit vNN" notes below refer to those).
 1.1 added right-click cards on the Maps page for placing units, reinforcements
 and events, danger zones, and testing a chapter in the PC port. 1.2 adds what
@@ -16,7 +16,11 @@ opening's story pictures, 1.8 the pictures themselves and 1.9 the layers
 around them (clouds, the cliff, the sky, the seal). 2.0 adds **Openings**:
 your own scenes (pictures, a layer in front, captions, moving sprites, music
 and camera moves) before the title screen and when a new game starts, or
-skipping them. Free software
+skipping them. 2.1 makes the editor easier to get around: **search
+everything** with Ctrl+K, names that open their own editor, Back and Forward,
+**My changes** (everything you changed from the game, each one undoable),
+saving by itself with earlier versions kept, and plain words in place of the
+game's codes (an **Advanced view** shows them again). Free software
 under the MIT license (`licenses/`).
 
 Make hacks and randomized games of Fire Emblem: Genealogy of the Holy War
@@ -418,8 +422,10 @@ default browser). The editor runs on your PC only: nothing is sent anywhere.
      start from; **Use the original** goes back.
 12. Changes are checked as you type (a value out of range turns red and
    says why). **Undo / Redo** (Ctrl+Z / Ctrl+Y) cover every change (a whole
-   paint stroke or fill is one step); **Save** (Ctrl+S) writes the project
-   files.
+   paint stroke or fill is one step). Changes are **saved by themselves** a
+   moment after you make them (the top bar says "All changes saved"); turn
+   that off with **⋯ → Save automatically** and save with **Save** (Ctrl+S).
+   See *Getting around* below for search, My changes and earlier versions.
 13. **Build ROM** writes the hacked ROM plus a shareable `.ips` patch next to
    the project folder. **Test play** (F6) builds it and opens it straight
    away in the FE4 PC port (FE4Port.zip), without your mods and with its own
@@ -713,6 +719,17 @@ default browser). The editor runs on your PC only: nothing is sent anywhere.
 18. On the Project page, **Add unit stats to the map box** puts the PC port's
    MT / HIT / AS / AVO box into the ROMs and patches you build, so players
    on emulators get it too (the port can still switch it off).
+
+### Getting around (2.1)
+
+| | |
+|---|---|
+| **Search** (Ctrl+K, or the box at the top) | Characters, classes, items, rings, skills, chapters (their map, events and armies), each chapter's armies, songs, any line of dialogue, every page and every action (Build ROM, Test play, Check my hack, Undo…). Type a few letters, pick with ↑ ↓ and Enter. |
+| **Names that open their editor** | On a character, **Open** next to the class and each item; on an item, the characters who start with each copy and the events that give one; **Show** in Check my hack and My changes. |
+| **Back / Forward** (‹ › at the top left, or Alt+← / Alt+→) | Every character, class, item, skill, map, event, army, portrait or song you open is a step; the top bar says where you are (*Characters › Sigurd*). |
+| **My changes** (top bar) | Everything the project changes from the game as it comes, by page: each character, class or item with what changed (*Strength 4 → 12*), each map with how many tiles, each chapter's events, each message, each picture or file you added. **Show** opens it; **Undo** puts it back as the game has it (and Ctrl+Z brings your change back). The first time, the editor reads your ROM into a copy to compare with (about 15 seconds, kept next to the editor's settings). |
+| **Earlier versions** (in My changes) | Each save keeps the files it replaces in the project's `.history` folder, a version every five minutes or so (the last 40). **Go back to this** puts the project back as it was then; how it is now is kept as a version first, so you can come back. |
+| **Advanced view** (⋯ at the top right) | Off: game IDs, event bytes, message addresses and control codes are hidden, and everything is said in words (armies by name, every event condition the game uses). On: they are shown, for hand-editing. |
 
 The **classic editor** (link on the Project page, or run
 `BuilderOfTheHolyWar.exe classic`) still has every table as rows, for the

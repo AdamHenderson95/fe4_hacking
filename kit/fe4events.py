@@ -51,9 +51,9 @@ CHAPTERS = ['prologue', 'ch01', 'ch02', 'ch03', 'ch04', 'ch05', 'ch06', 'ch07', 
 
 # Names ending in '?' are inferred from argument patterns, not yet confirmed in-game.
 EV_NAMES = {
-    0x00: 'BLOCK_END?', 0x01: 'COND_TURN_START', 0x02: 'COND_SEIZE', 0x03: 'COND_ROUT', 0x04: 'COND_TALK', 0x05: 'COND_05?', 0x07: 'COND_07?',
+    0x00: 'BLOCK_END?', 0x01: 'COND_TURN_START', 0x02: 'COND_SEIZE', 0x03: 'COND_ROUT', 0x04: 'COND_TALK', 0x05: 'COND_ENTER_CASTLE', 0x07: 'COND_ARENA_WIN',
     0x0A: 'COND_VISIT', 0x0B: 'COND_IN_AREA', 0x0C: 'COND_NEXT_TO?', 0x0D: 'COND_BATTLE',
-    0x0E: 'COND_DEFEAT?', 0x0F: 'COND_UNIT?', 0x16: 'COND_TALK2', 0x1A: 'COND_DEATH',
+    0x0E: 'COND_BATTLE_NEAR', 0x0F: 'COND_BEATEN', 0x16: 'COND_TALK2', 0x1A: 'COND_DEATH',
     0x20: 'NOP2', 0x25: 'NOP2', 0x2E: 'NOP2', 0x21: 'ARMY_ORDER?', 0x2B: 'GOTO',
     0x30: 'RUN_SCENE', 0x31: 'TALK', 0x32: 'TALK_SCENE', 0x4B: 'SET_ARMY', 0x4D: 'ARMY_RELATION?',
     0x4E: 'DEPLOY', 0x4F: 'DEPLOY_INLINE', 0x50: 'INIT_ARMY?', 0x5F: 'MOVE_UNIT?',

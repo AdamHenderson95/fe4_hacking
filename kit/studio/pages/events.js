@@ -1,6 +1,6 @@
 // Events & dialogue: each chapter's script as "when … then …" cards, and conversations as speech
 // bubbles with portraits, measured with the game's own glyph widths.
-import { api, h, app, toast, refreshSession, loadTables, go } from '../app.js';
+import { api, h, app, toast, refreshSession, loadTables, go, registerOpener, here, link } from '../app.js';
 import { setMapChapter } from './maps.js';
 import { pickArea, areaPreview, forgetMaps } from './mappick.js';
 
@@ -20,6 +20,13 @@ let people = null, text = null;
 export function openEventAt(ch, line) { st.ch = ch; st.q = ''; st.pendingLine = line; }
 /** Open the events page on a chapter's timeline. */
 export function openTimeline(ch) { st.ch = ch; st.q = ''; st.view = 'timeline'; }
+registerOpener('events', t => {
+  if (t.ch !== undefined && t.ch !== null) st.ch = t.ch;
+  st.q = t.q || '';
+  st.view = t.view || 'event';
+  if (t.line !== undefined) st.pendingLine = t.line;
+  else if (t.sel) st.sel = t.sel;
+});
 
 export async function eventsPage(root) {
   forgetMaps();
@@ -75,15 +82,26 @@ export async function eventsPage(root) {
 
   // ------------------------------------------------------------ names
   const person = id => people[id - 1];
-  const unitName = id => id === 0 || id === 0xFFFF ? 'anyone' : (person(id)?.name || `unit #${id}`);
+  const unitName = id => id === 0 || id === 0xFFFF ? 'anyone' : (person(id)?.name || 'someone without a name');
   const locName = n => {
     const l = E.locations.find(x => Number(x.index) === n);
     return !l ? `location ${n}` : l.kind === 'castle' ? (l.name || 'a castle') : `village ${n}`;
   };
   const itemName = n => app.tables.item_instances?.rows.find(r => Number(r.instance) === n)?._item_name || `item #${n}`;
   const armyName = slot => {
+    if (slot === 0) return 'your army';
     const a = app.tables.armies?.rows.find(r => (r._used_in || '').split(';').includes(`ch${E.ch}/slot${slot}`));
     return a?._name || '';
+  };
+  // [slot, name] for every army this chapter uses (slot 0 is yours)
+  const armySlots = () => {
+    const out = new Map([[0, 'your army']]);
+    for (const r of app.tables.armies?.rows || [])
+      for (const u of (r._used_in || '').split(';')) {
+        const m = u.match(/^ch(\d+)\/slot(\d+)$/);
+        if (m && Number(m[1]) === E.ch && !out.has(Number(m[2]))) out.set(Number(m[2]), r._name || `Army ${r.army}`);
+      }
+    return [...out].sort((a, b) => a[0] - b[0]);
   };
 
   // ------------------------------------------------------------ grouping and wording
@@ -114,7 +132,7 @@ export async function eventsPage(root) {
   function kindOf(c) {
     if (!c) return 'other';
     const op = bytesOf(c.hex)[0];
-    return { 0x01: 'turn', 0x02: 'castle', 0x04: 'talk', 0x16: 'talk', 0x0C: 'talk', 0x0A: 'visit', 0x0B: 'area', 0x0D: 'battle', 0x0E: 'battle', 0x1A: 'battle' }[op] || 'other';
+    return { 0x01: 'turn', 0x02: 'castle', 0x04: 'talk', 0x16: 'talk', 0x0C: 'talk', 0x0A: 'visit', 0x05: 'castle', 0x07: 'castle', 0x0B: 'area', 0x0D: 'battle', 0x0E: 'battle', 0x0F: 'battle', 0x1A: 'battle' }[op] || 'other';
   }
 
   function condTitle(c) {
@@ -122,20 +140,22 @@ export async function eventsPage(root) {
     const b = bytesOf(c.hex), w = i => b[i] | b[i + 1] << 8;
     switch (b[0]) {
       case 0x01: return w(2) === 0xFFFF ? 'At the start of every turn' : `At the start of turn ${w(2) + 1}`;
-      case 0x02: return `${w(2) === 0 ? 'You take' : w(2) === 0xFFFF ? 'Anyone takes' : `Army slot ${w(2)} takes`} ${locName(w(4))}`;
+      case 0x02: return `${w(2) === 0 ? 'You take' : w(2) === 0xFFFF ? 'Anyone takes' : `${armyName(w(2)) || 'Another army'} takes`} ${locName(w(4))}`;
       case 0x04: case 0x16: return `${unitName(w(2))} talks to ${unitName(w(4))}`;
-      case 0x07: return `${w(2) === 0xFFFF ? '' : unitName(w(2)) + ': '}${locName(w(4))} is taken (guess)`;
+      case 0x05: return `${w(2) === 0xFFFF ? 'Someone' : unitName(w(2))} goes into ${locName(w(4))}`;
+      case 0x07: return `${w(2) === 0xFFFF ? 'Someone' : unitName(w(2))} wins at the arena of ${locName(w(4))}`;
       case 0x0C: return `${unitName(w(2))} comes next to ${unitName(w(4))}`;
       case 0x0A: return `Someone visits ${locName(w(4))}`;
       case 0x0B: return `${unitName(w(2))} reaches (${b[4]}, ${b[5]})–(${b[6]}, ${b[7]})`;
       case 0x0D: return `${unitName(w(4))} fights ${unitName(w(8))}`;
-      case 0x0E: return `After ${unitName(w(4))} fights ${unitName(w(8))}`;
+      case 0x0E: return `${unitName(w(4))} fights ${unitName(w(8))} up close`;
       case 0x1A: return `${unitName(w(2))} dies`;
-      case 0x0F: return `Condition 0F on ${unitName(w(2))}`;
-      default: return `Condition ${hex2(b[0])}`;
+      case 0x0F: return `${unitName(w(2))} is beaten (dies or leaves the battle)`;
+      case 0x03: return 'An army is wiped out';
+      default: return 'A story event the editor can\'t describe yet';
     }
   }
-  const KNOWN_COND = new Set([0x01, 0x02, 0x04, 0x16, 0x0A, 0x0B, 0x0D, 0x1A]);
+  const KNOWN_COND = new Set([0x01, 0x02, 0x03, 0x04, 0x05, 0x07, 0x0C, 0x0E, 0x0F, 0x16, 0x0A, 0x0B, 0x0D, 0x1A]);
 
   function groupTitle(g) { return g.kind === 'start' ? 'When the chapter starts' : condTitle(g.cond); }
 
@@ -281,9 +301,11 @@ export async function eventsPage(root) {
   }
 
   function drawDetail() {
-    if (st.view === 'timeline') { drawTimeline(); return; }
+    const chShort = (chapters.find(c => c.ch === st.ch)?.title || '').split(':')[0];
+    if (st.view === 'timeline') { here(`${chShort} › Timeline`, { page: 'events', ch: st.ch, view: 'timeline' }); drawTimeline(); return; }
     detail.replaceChildren();
     const g = groups.find(x => x.id === st.sel);
+    here(g ? `${chShort} › ${groupTitle(g)}` : chShort, g ? { page: 'events', ch: st.ch, sel: g.id } : { page: 'events', ch: st.ch });
     if (!g) { detail.append(h('div', { class: 'empty' }, 'Pick an event on the left.')); return; }
     const card = h('article', { class: 'evcard' });
     card.append(h('div', { class: 'evhead' }, h('span', { class: `evicon big k-${g.kind}`, 'aria-hidden': 'true' }, ICON[g.kind] || '•'),
@@ -490,10 +512,11 @@ export async function eventsPage(root) {
   // field specs per opcode: [label, kind, byte position, size]
   const SPEC = {
     0x01: [['At the start of turn', 'turnstart', 2, 2]],
-    0x02: [['Castle', 'loc', 4, 2], ['Taken by (army slot, 0 = you)', 'num', 2, 2]],
+    0x02: [['Castle', 'loc', 4, 2], ['Taken by', 'army', 2, 2]],
+    0x05: [['Unit', 'unit', 2, 2], ['Castle', 'loc', 4, 2]],
     0x04: [['Who talks', 'unit', 2, 2], ['To whom', 'unit', 4, 2]],
     0x16: [['Who talks', 'unit', 2, 2], ['To whom', 'unit', 4, 2]],
-    0x07: [['Unit', 'unit', 2, 2], ['Castle', 'loc', 4, 2]],
+    0x07: [['Unit', 'unit', 2, 2], ['Arena of', 'loc', 4, 2]],
     0x0C: [['Unit', 'unit', 2, 2], ['Next to', 'unit', 4, 2]],
     0x0A: [['Village or castle', 'loc', 4, 2]],
     0x0B: [['Unit', 'unit', 2, 2], ['Left x', 'num', 4, 1], ['Top y', 'num', 5, 1], ['Right x', 'num', 6, 1], ['Bottom y', 'num', 7, 1]],
@@ -503,7 +526,8 @@ export async function eventsPage(root) {
     0x1A: [['Unit', 'unit', 2, 2]],
     0x30: [['Scene', 'num', 2, 2]],
     0x4E: [['Deploy list', 'num', 1, 1]],
-    0x4B: [['Army slot', 'num', 1, 1], ['Army', 'num', 2, 1]],
+    0x4B: [['Army', 'army', 1, 1], ['Army number', 'num', 2, 1]],
+    0x4D: [['Army', 'army', 2, 1], ['And', 'army', 3, 1], ['They are', 'rel', 1, 1]],
     0x57: [['Who gets it', 'unit', 1, 2], ['Item', 'item', 3, 1]],
     0x70: [['Who', 'unit1', 1, 1], ['Stat', 'stat', 2, 1], ['Amount', 'num', 3, 1]],
   };
@@ -528,6 +552,17 @@ export async function eventsPage(root) {
         el = h('select', { class: 'in', 'aria-label': label },
           E.locations.map(l => h('option', { value: l.index, selected: Number(l.index) === v }, l.kind === 'castle' ? `${l.name || 'Castle'} (${l.index})` : `Village ${l.index} at ${l.x}, ${l.y}`)),
           E.locations.some(l => Number(l.index) === v) ? null : h('option', { value: v, selected: true }, `Location ${v}`));
+        el.onchange = () => writeField(c, pos, size, Number(el.value), el);
+      } else if (kind === 'army') {
+        const slots = armySlots();
+        el = h('select', { class: 'in', 'aria-label': label },
+          size === 2 ? h('option', { value: 0xFFFF, selected: v === 0xFFFF }, 'anyone') : null,
+          slots.map(([n, name]) => h('option', { value: n, selected: n === v }, name)),
+          v === 0xFFFF || slots.some(([n]) => n === v) ? null : h('option', { value: v, selected: true }, armyName(v) || `Army ${v}`));
+        el.onchange = () => writeField(c, pos, size, Number(el.value), el);
+      } else if (kind === 'rel') {
+        el = h('select', { class: 'in', 'aria-label': label }, [[1, 'enemies'], [2, 'allies']].map(([n, t]) => h('option', { value: n, selected: n === v }, t)),
+          v === 1 || v === 2 ? null : h('option', { value: v, selected: true }, `something else (${v})`));
         el.onchange = () => writeField(c, pos, size, Number(el.value), el);
       } else if (kind === 'stat') {
         el = h('select', { class: 'in', 'aria-label': label }, STATS.map((s, i) => h('option', { value: i, selected: i === v }, s)));
@@ -593,7 +628,7 @@ export async function eventsPage(root) {
       if (!parts.every(x => /^[0-9a-fA-F]{2}$/.test(x))) { inp.classList.add('bad'); toast('Write the bytes as hex pairs, like 02 00 00 00 03 00.', true); return; }
       writeCmd(c, Uint8Array.from(parts.map(x => parseInt(x, 16))), inp);
     };
-    return h('details', { class: 'evraw' }, h('summary', {}, 'Bytes'),
+    return h('details', { class: 'evraw adv-only' }, h('summary', {}, 'Bytes'),
       h('div', { class: 'evraw-row' }, inp, h('span', { class: 'note' }, `${c.name}${c.addr ? ' at ' + c.addr : ''}`)));
   }
 
@@ -627,13 +662,13 @@ export async function eventsPage(root) {
       return box;
     }
     const titles = {
-      0x4E: () => `Units arrive: deploy list ${b[1]}`, 0x4B: () => `Army slot ${b[1]} = army ${b[2]}`,
+      0x4E: () => `Units arrive: deploy list ${b[1]}`, 0x4B: () => `${armyName(b[1]) || 'An army'} is set up`,
       0x57: () => `${(b[1] | b[2] << 8) === 0xFFFF ? 'The visitor' : unitName(b[1] | b[2] << 8)} gets ${itemName(b[3])}`,
       0x70: () => `${b[1] === 0xFF ? 'The visitor' : unitName(b[1])}: ${STATS[b[2]] || 'stat ' + b[2]} +${b[3]}`,
       0x2B: () => 'Go to another part of the script',
-      0x4D: () => 'Army relations (guess)', 0x21: () => 'Army orders (guess)',
+      0x4D: () => `${armyName(b[2]) || 'An army'} and ${armyName(b[3]) || 'another army'} ${b[1] === 1 ? 'are enemies' : b[1] === 2 ? 'are allies' : 'get along differently'}`, 0x21: () => 'Armies get their orders',
     };
-    const t = titles[op]?.() || (c.name && !/^OP_/.test(c.name) ? c.name.replace(/_/g, ' ').toLowerCase().replace(/^./, x => x.toUpperCase()) + (c.note ? ': ' + c.note : '') : `Step ${hex2(op)} (not identified yet)`);
+    const t = titles[op]?.() || (c.name && !/^OP_/.test(c.name) ? c.name.replace(/_/g, ' ').toLowerCase().replace(/^./, x => x.toUpperCase()) + (c.note ? ': ' + c.note : '') : 'A step the editor can\'t describe yet');
     box.append(h('div', { class: 'evstep-head' }, h('b', {}, t),
       op === 0x4E ? h('button', { class: 'btn btn-line', onclick: () => { setMapChapter(E.ch, b[1]); go('maps'); } }, 'See them on the map') : null));
     if (spec) box.append(fields(c, spec));
@@ -648,9 +683,9 @@ export async function eventsPage(root) {
       const m = msgs[key];
       wrap.replaceChildren();
       if (!m) { wrap.append(h('p', { class: 'hint' }, `Message @${key} isn't in dialogue.txt.`)); return; }
-      const codesBtn = h('button', { class: 'btn btn-line', 'aria-pressed': String(st.codes), title: 'Show the control codes and edit the message as text' }, st.codes ? 'Hide codes' : 'Show codes');
+      const codesBtn = h('button', { class: 'btn btn-line adv-only', 'aria-pressed': String(st.codes), title: 'Show the control codes and edit the message as text' }, st.codes ? 'Hide codes' : 'Show codes');
       codesBtn.onclick = () => { st.codes = !st.codes; detail.querySelectorAll('.convo').forEach(x => x._draw?.()); };
-      wrap.append(h('div', { class: 'convo-head' }, h('span', { class: 'note' }, `Message @${key}`), codesBtn));
+      wrap.append(h('div', { class: 'convo-head' }, h('span', { class: 'note adv-only' }, `Message @${key}`), codesBtn));
       if (st.codes) { wrap.append(rawEditor(key)); return; }
       const P = parseMsg(m.text);
       if (!P.runs.length) wrap.append(h('p', { class: 'hint' }, 'No text (only control codes).'));
@@ -667,7 +702,7 @@ export async function eventsPage(root) {
     const p = run.cid ? person(run.cid) : null;
     const face = h('button', { class: 'face', title: run.portraitTok !== null ? 'Change who is speaking' : 'Speaker', disabled: run.portraitTok === null },
       p?.portrait != null ? h('img', { src: `/gfx/portrait/${p.portrait}.png?s=1`, alt: '' }) : h('span', { class: 'noface' }, '?'));
-    const name = h('span', { class: 'who' }, p ? (p.name || `Speaker #${run.cid}`) : (run.cid ? `#${run.cid}` : 'Narration'));
+    const name = h('span', { class: 'who' }, p ? (p.name || 'Someone') : (run.cid ? 'Someone' : 'Narration'));
     const ta = h('textarea', { class: 'fe4box', rows: 3, wrap: 'off', spellcheck: 'true', 'aria-label': `${p?.name || 'Text'}: page` });
     ta.value = toEditable(run.text);
     const meter = h('div', { class: 'meter' });

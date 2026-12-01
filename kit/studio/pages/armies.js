@@ -1,12 +1,14 @@
 // Armies & AI: which armies a chapter sets up, who is in them, the castles they hold, the units
 // they field and the AI programs those units follow (in words, with fields).
-import { api, h, app, toast, setField, loadTables, refreshSession, go } from '../app.js';
+import { api, h, app, toast, setField, loadTables, refreshSession, go, registerOpener, here } from '../app.js';
 import { setMapChapter } from './maps.js';
 
 const st = { ch: 0, sel: null };
 try { Object.assign(st, JSON.parse(sessionStorage.getItem('fe4studio-armies') || '{}')); } catch (e) { /* none */ }
 const remember = () => { try { sessionStorage.setItem('fe4studio-armies', JSON.stringify(st)); } catch (e) { /* none */ } };
 const hex2 = v => v.toString(16).toUpperCase().padStart(2, '0');
+
+registerOpener('armies', t => { if (t.ch !== undefined) st.ch = t.ch; st.sel = t.slot ?? null; remember(); });
 
 export async function armiesPage(root) {
   await loadTables(['armies', 'deploy']);
@@ -38,7 +40,7 @@ export async function armiesPage(root) {
     const names = (A.castleNames || []).map((n, i) => [i, n]).filter(([, n]) => n);
     const mine = A.armies.filter(a => a.slot > 0);
     const nameSel = h('select', { class: 'in', 'aria-label': 'Name' }, names.map(([i, n]) => h('option', { value: i }, n)));
-    const likeSel = h('select', { class: 'in', 'aria-label': 'Copy' }, mine.map(a => h('option', { value: a.army }, `${a.name} (slot ${a.slot}, army ${a.army})`)));
+    const likeSel = h('select', { class: 'in', 'aria-label': 'Copy' }, mine.map(a => h('option', { value: a.army }, a.name)));
     const ok = h('button', { class: 'btn btn-gilt' }, 'Add army');
     const modal = h('div', { class: 'modal arnew', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'New army' },
       h('div', { class: 'modal-box' }, h('h2', {}, 'New army'),
@@ -56,7 +58,7 @@ export async function armiesPage(root) {
         const r = await api('newarmy', { ch: st.ch, name: Number(nameSel.value), like: Number(likeSel.value) });
         modal.remove(); await refreshSession(); await loadTables(['armies'], true);
         st.sel = r.slot; remember(); await load();
-        toast(`New army in slot ${r.slot} (Ctrl+Z undoes it)`);
+        toast('New army added (Ctrl+Z undoes it)');
       } catch (e) { toast(e.message, true); ok.disabled = false; }
     };
     modal.addEventListener('keydown', e => { if (e.key === 'Escape') modal.remove(); });
@@ -77,7 +79,7 @@ export async function armiesPage(root) {
   function drawList() {
     list.replaceChildren(...A.armies.map(a => {
       const b = h('button', { 'aria-pressed': String(a.slot === st.sel), onclick: () => { st.sel = a.slot; remember(); drawList(); drawSheet(); } },
-        h('span', {}, h('b', {}, a.name), h('div', { class: 'sub' }, `Slot ${a.slot}${a.slot === 0 ? ' · your army' : ''} · army ${a.army}`)),
+        h('span', {}, h('b', {}, a.name), h('div', { class: 'sub' }, a.slot === 0 ? 'Your army' : `Takes its turn ${['', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'][a.slot] || 'later'}`, h('span', { class: 'adv-only' }, ` · slot ${a.slot} · army ${a.army}`))),
         h('span', { class: 'sub' }, a.units.length ? `${a.units.length} unit${a.units.length > 1 ? 's' : ''}` : ''));
       return b;
     }));
@@ -92,10 +94,11 @@ export async function armiesPage(root) {
   function drawSheet() {
     sheetWrap.replaceChildren();
     const a = A.armies.find(x => x.slot === st.sel);
-    if (!a) { sheetWrap.append(h('div', { class: 'empty' }, 'Pick an army on the left.')); return; }
+    if (!a) { here(A.title, { page: 'armies', ch: st.ch }); sheetWrap.append(h('div', { class: 'empty' }, 'Pick an army on the left.')); return; }
+    here(`${A.title.split(':')[0]} › ${a.name}`, { page: 'armies', ch: st.ch, slot: a.slot });
     const sheet = h('article', { class: 'sheet arsheet' });
     sheet.append(h('div', { class: 'arhead' }, h('h2', {}, a.name),
-      h('p', { class: 'sub' }, `Slot ${a.slot} in ${A.title} · army ${a.army}${a.slot === 0 ? ' · the player\'s army' : ''}`)));
+      h('p', { class: 'sub' }, A.title, a.slot === 0 ? ' · the player\'s army' : '', h('span', { class: 'adv-only' }, ` · slot ${a.slot} · army ${a.army}`))));
 
     // ---- the army itself
     const sec = h('section', { class: 'arsec' }, h('h3', {}, 'The army'));

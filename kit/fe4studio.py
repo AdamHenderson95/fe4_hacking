@@ -41,6 +41,7 @@ import fe4conds                    # noqa: E402
 import fe4captions                 # noqa: E402
 import fe4story                    # noqa: E402
 import fe4opening                  # noqa: E402
+import fe4changes                  # noqa: E402
 import fe4sprites                  # noqa: E402
 import fe4walk                     # noqa: E402
 import fe4mapbattle                # noqa: E402
@@ -57,7 +58,7 @@ import fe4skillanim                # noqa: E402
 from fe4project import Project, load_settings, save_settings   # noqa: E402
 
 APP = 'Builder of the Holy War'
-VERSION = '2.0'
+VERSION = '2.1'
 STATIC = os.path.join(KIT, 'studio')
 
 # ---------------------------------------------------------------- state
@@ -142,6 +143,8 @@ def open_project(d):
             fe4hack.export_map_sprites(rom, d, names)
     state['project'] = Project(d)
     warm_portraits()
+    if rom is not None:
+        original_path(start=True)
     settings['project'] = d
     recent = [p for p in settings.get('recent', []) if p != d]
     settings['recent'] = [d] + recent[:7]
@@ -1088,6 +1091,7 @@ def api_session(b, q):
             'rom': rp, 'romIsNaga': rom_ok, 'recent': [r for r in settings.get('recent', []) if os.path.isdir(r)],
             'dirty': bool(p and p.dirty()), 'canUndo': bool(p and p.undo_stack), 'canRedo': bool(p and p.redo_stack),
             'port': port_exe(), 'hoverStats': bool(settings.get('hover_stats', False)), 'msu': bool(settings.get('msu', False)),
+            'advanced': bool(settings.get('advanced', False)), 'autosave': bool(settings.get('autosave', True)),
             'job': job_json()}
 
 
@@ -2781,6 +2785,10 @@ def api_settings(b, q):
         settings['msu'] = bool(b['msu'])
     if 'port' in b:
         settings['port'] = b['port']
+    if 'advanced' in b:
+        settings['advanced'] = bool(b['advanced'])
+    if 'autosave' in b:
+        settings['autosave'] = bool(b['autosave'])
     save_settings(settings)
     return api_session(b, q)
 
@@ -3370,6 +3378,117 @@ def api_dsearch(b, q):
         if len(out) >= 150:
             break
     return {'results': out}
+
+
+# ---------------------------------------------------------------- My changes, versions, search (2.1)
+def original_path(start=False):
+    """The game as it comes, read into a project of its own (built once per ROM and kit version)."""
+    rom, rp = rom_data(), rom_path()
+    if rom is None:
+        return None
+    from fe4project import settings_path
+    path = fe4changes.original_dir(os.path.dirname(settings_path()), L.sha1(rom), VERSION)
+    if start and fe4changes.original_status(path) == 'missing':
+        fe4changes.build_original(rp, path)
+    return path
+
+
+def _value_words(table, field, v):
+    p = project()
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return None
+    if field == 'class':
+        t = p.table('classes')
+        return next((r['_name'] for r in t.rows if r.get('index') == str(n)), None) if t else None
+    if field in ('item1', 'item2', 'item3') or (table == 'item_instances' and field == 'item_type'):
+        if n == 255:
+            return 'nothing'
+        if table == 'item_instances':
+            t = p.table('items')
+            return next((r['_name'] for r in t.rows if r.get('id') == str(n)), None) if t else None
+        t = p.table('item_instances')
+        return next((r['_item_name'] for r in t.rows if r.get('instance') == str(n)), None) if t else None
+    return None
+
+
+def api_changes(b, q):
+    p = need_project()
+    path = original_path(start=True)
+    if path is None:
+        raise ValueError('Choose your FE4 ROM first: the changes are worked out against it.')
+    st = fe4changes.original_status(path)
+    if st != 'ready':
+        return {'status': st, 'groups': [], 'versions': fe4changes.versions(p.path)}
+    groups = fe4changes.compare(p, path, _value_words)
+    return {'status': 'ready', 'groups': groups, 'count': sum(len(g['items']) for g in groups),
+            'versions': fe4changes.versions(p.path)}
+
+
+def api_changes_undo(b, q):
+    p = need_project()
+    path = original_path()
+    if path is None or fe4changes.original_status(path) != 'ready':
+        raise ValueError('The original game isn\'t ready yet.')
+    ops = fe4changes.undo_item(p, path, b['id'])
+    tables = sorted({o[1] for o in ops if o[0] in ('cell', 'rows')})
+    return {'ok': True, 'changed': bool(ops), 'tables': tables}
+
+
+def api_restore(b, q):
+    p = need_project()
+    if p.dirty():
+        p.save()
+    n = fe4changes.restore(p.path, b['id'])
+    open_project(p.path)
+    return {'ok': True, 'files': n}
+
+
+def api_searchindex(b, q):
+    """Everything Ctrl+K can jump to: [{kind, label, sub, t}] (t = where it opens)."""
+    p = need_project()
+    out = []
+    groups = (('units_playable', 'Character'), ('units_children', 'Child'), ('units_npc', 'Boss or NPC'))
+    seen = set()
+    for table, kind in groups:
+        t = p.table(table)
+        for i, r in enumerate(t.rows if t else []):
+            n = (r.get('_name') or '').strip()
+            if not n or (table == 'units_generic' and (n, r.get('_class_name')) in seen):
+                continue
+            seen.add((n, r.get('_class_name')))
+            out.append({'kind': kind, 'label': n, 'sub': r.get('_class_name', ''), 't': {'page': 'characters', 'group': table, 'row': i}})
+    t = p.table('classes')
+    for i, r in enumerate(t.rows if t else []):
+        if r.get('_name'):
+            out.append({'kind': 'Class', 'label': r['_name'], 'sub': '', 't': {'page': 'classes', 'row': i}})
+    for table, kind in (('items', 'Item'), ('rings', 'Ring')):
+        t = p.table(table)
+        for i, r in enumerate(t.rows if t else []):
+            if r.get('_name'):
+                out.append({'kind': kind, 'label': r['_name'], 'sub': '', 't': {'page': 'items', 'item': f'{table}:{i}'}})
+    t = p.table('skills')
+    for r in t.rows if t else []:
+        if r.get('name'):
+            out.append({'kind': 'Skill', 'label': r['name'], 'sub': '', 't': {'page': 'skills', 'id': int(r.get('id') or 0)}})
+    for f in p.evt_files():
+        m = re.match(r'ch(\d+)_', f)
+        if m and int(m.group(1)) < len(CHAPTER_TITLES):
+            ch = int(m.group(1))
+            title = CHAPTER_TITLES[ch]
+            out.append({'kind': 'Map', 'label': title, 'sub': 'Maps', 't': {'page': 'maps', 'ch': ch}})
+            out.append({'kind': 'Events', 'label': title, 'sub': 'Events & dialogue', 't': {'page': 'events', 'ch': ch}})
+            out.append({'kind': 'Armies', 'label': title, 'sub': 'Armies & AI', 't': {'page': 'armies', 'ch': ch}})
+            try:
+                for slot, name in army_names(ch).items():
+                    if slot:
+                        out.append({'kind': 'Army', 'label': name, 'sub': title.split(':')[0], 't': {'page': 'armies', 'ch': ch, 'slot': slot}})
+            except Exception:                    # noqa: BLE001
+                pass
+    for n, nm in sorted(fe4music.NAMED.items()):
+        out.append({'kind': 'Song', 'label': nm, 'sub': f'Song {n}', 't': {'page': 'music', 'song': n}})
+    return {'index': out}
 
 
 # ---------------------------------------------------------------- items, shops and villages
@@ -4044,7 +4163,7 @@ def cond_words(b, ch):
     if op == 0x0D:
         return f'{unit_label(w(4))} fights {unit_label(w(8))}'
     if op == 0x0E:
-        return f'After {unit_label(w(4))} fights {unit_label(w(8))}'
+        return f'{unit_label(w(4))} fights {unit_label(w(8))} up close'
     if op == 0x1A:
         if w(2) == 0xFFFF:
             return f'Someone is defeated by {unit_label(w(4))}'
@@ -4052,9 +4171,14 @@ def cond_words(b, ch):
     if op == 0x03:
         nm = army_names(ch)
         return 'Every unit of ' + ', '.join(nm.get(s, f'army slot {s}') for s in fe4conds.rout_slots(b)) + ' is gone'
+    who = 'Someone' if w(2) == 0xFFFF else unit_label(w(2))
+    if op == 0x05:
+        return f'{who} goes into {loc_label(ch, w(4))}'
     if op == 0x07:
-        return f'{loc_label(ch, w(4))} is taken'
-    return f'A story event (condition {op:02X})'
+        return f'{who} wins at the arena of {loc_label(ch, w(4))}'
+    if op == 0x0F:
+        return f'{unit_label(w(2))} is beaten (dies or leaves the battle)'
+    return 'A story event the editor can\'t describe yet'
 
 
 def chapter_lists(ch):
@@ -7016,7 +7140,8 @@ def api_newchar(b, q):
     return {'ok': True, 'row': len(up.rows) - 1, 'index': uid}
 
 
-API = {('GET', 'session'): api_session, ('POST', 'ping'): api_ping, ('GET', 'table'): api_table,
+API = {('GET', 'session'): api_session, ('GET', 'changes'): api_changes, ('POST', 'changesundo'): api_changes_undo,
+       ('POST', 'restore'): api_restore, ('GET', 'searchindex'): api_searchindex, ('POST', 'ping'): api_ping, ('GET', 'table'): api_table,
        ('POST', 'tables'): api_tables, ('POST', 'set'): api_set, ('POST', 'undo'): api_undo,
        ('GET', 'chaptitle'): api_chaptitle, ('POST', 'sites'): api_sites, ('POST', 'newchar'): api_newchar, ('POST', 'newarmy'): api_newarmy, ('POST', 'arrival'): api_arrival, ('GET', 'opening'): api_opening, ('POST', 'opening'): api_opening, ('POST', 'chaptitle'): api_chaptitle_set, ('GET', 'captions'): api_captions, ('GET', 'storypics'): api_storypics, ('GET', 'openings'): api_openings, ('POST', 'openings'): api_openings, ('POST', 'openingpic'): api_openingpic, ('POST', 'storypics'): api_storypics, ('POST', 'captions'): api_captions,
        ('POST', 'redo'): api_redo, ('POST', 'save'): api_save, ('POST', 'open'): api_open,

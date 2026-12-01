@@ -1,12 +1,14 @@
 // Music: which song plays on each chapter's map and in each army's phase, and your own music files
 // (the PC port plays a song's file instead of the game's music; Test play uses this project's files).
-import { api, h, toast, refreshSession, setField, loadTables } from '../app.js';
+import { api, h, toast, refreshSession, setField, loadTables, registerOpener, here } from '../app.js';
 
 const st = { tab: 'where', filter: 'all', open: {} };
 try { Object.assign(st, JSON.parse(sessionStorage.getItem('fe4studio-music') || '{}')); } catch (e) { /* none */ }
 const remember = () => { try { sessionStorage.setItem('fe4studio-music', JSON.stringify({ tab: st.tab, filter: st.filter, open: st.open })); } catch (e) { /* none */ } };
 
 const KIND = { map: 'Map music', battle: 'Battle music', music: 'Music', sound: 'Sound effect', other: 'Other' };
+
+registerOpener('music', t => { if (t.song) { st.tab = 'songs'; st.filter = 'all'; st.flash = t.song; } remember(); });
 
 export async function musicPage(root) {
   let M = await api('music');
@@ -77,7 +79,16 @@ export async function musicPage(root) {
     return d;
   };
 
-  function draw() { body.replaceChildren(st.tab === 'where' ? where() : songs()); }
+  function draw() {
+    body.replaceChildren(st.tab === 'where' ? where() : songs());
+    const s = st.flash && M.songs.find(x => x.n === st.flash);
+    here(s ? (s.name || `Song ${s.n}`) : st.tab === 'where' ? 'Where songs play' : 'Songs & your music', s ? { page: 'music', song: s.n } : { page: 'music' });
+    if (st.flash) {
+      const tr = body.querySelector(`tr[data-song="${st.flash}"]`);
+      st.flash = null;
+      if (tr) { tr.classList.add('flash'); requestAnimationFrame(() => tr.scrollIntoView({ block: 'center' })); }
+    }
+  }
 
   // ------------------------------------------------------------ where songs play
   function where() {
@@ -166,7 +177,7 @@ export async function musicPage(root) {
         try { await api('musicfile', { song: s.n, remove: true }); M = await api('music'); await refreshSession(); draw(); toast(`Song ${s.n}: the game's own music again`); }
         catch (e) { toast(e.message, true); }
       } }, 'Remove') : null;
-      return h('tr', {},
+      return h('tr', { 'data-song': s.n },
         h('th', { scope: 'row', class: 'munum' }, s.n),
         h('td', {}, s.name ? h('div', { class: 'muname' }, s.name) : null, h('div', {}, KIND[s.kind] || s.kind, s.sameAs ? h('span', { class: 'mudim' }, ` · same as ${s.sameAs}`) : null),
           s.uses.length ? h('div', { class: 'muuses' }, s.uses.join(', ')) : null),

@@ -1,10 +1,11 @@
 // Classes: bases, growths, weapon ranks, movement and class skills.
-import { h, app, toast, setField, loadTables } from '../app.js';
+import { h, app, toast, setField, loadTables, registerOpener, here } from '../app.js';
 
 const STATS = [['hp', 'HP'], ['str', 'Strength'], ['mag', 'Magic'], ['skl', 'Skill'], ['spd', 'Speed'], ['def', 'Defense'], ['res', 'Resistance']];
 const WEAPONS = [['sword', 'Sword'], ['lance', 'Lance'], ['axe', 'Axe'], ['bow', 'Bow'], ['staff', 'Staff'], ['fire', 'Fire'], ['thunder', 'Thunder'], ['wind', 'Wind'], ['light', 'Light'], ['dark', 'Dark']];
 
 let sel = null, query = '';
+registerOpener('classes', t => { if (t.row !== undefined) sel = t.row; query = ''; });
 
 export async function classesPage(root) {
   await loadTables(['classes', 'skills', 'units_playable', 'units_npc', 'units_children']);
@@ -46,10 +47,12 @@ export async function classesPage(root) {
   function drawSheet() {
     sheetWrap.replaceChildren();
     if (sel === null) {
+      here('', { page: 'classes' });
       sheetWrap.append(h('div', { class: 'empty' }, h('p', {}, 'A unit\'s stats are its class bases plus its own. Growths add up the same way.'), h('p', {}, 'Choose a class on the left.')));
       return;
     }
     const c = T.classes.rows[sel], row = sel;
+    here(c._name, { page: 'classes', row: sel });
     const sheet = h('article', { class: 'sheet' });
     const u = users(c);
     sheet.append(h('div', { class: 'sheet-head', style: 'grid-template-columns:1fr' },

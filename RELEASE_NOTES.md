@@ -1,3 +1,29 @@
+# Builder of the Holy War 2.1
+
+Easier to get around and harder to lose work.
+
+### New
+- **Search everything** (Ctrl+K, or the box at the top): characters, classes, items, skills, chapters (their
+  map, events and armies), armies, songs, any line of dialogue, every page and every action. Type a few letters
+  and press Enter.
+- **Names open their editor:** a character's class and items, the characters who start with an item and the
+  events that give one. **Back / Forward** (Alt+← / Alt+→) step through what you opened, and the top bar says
+  where you are (*Characters › Sigurd*).
+- **My changes** (top bar): everything your project changes from the game as it comes, page by page
+  (*Sigurd: Strength 4 → 12*, *Chapter 1 map: 2 tiles changed*, each message, each picture), with **Show** and
+  **Undo** on each one. Ctrl+Z brings an undone change back.
+- **Saves by itself** a moment after each change ("All changes saved" at the top; ⋯ turns it off), and keeps
+  **earlier versions**: a version every five minutes or so in the project's `.history` folder (the last 40).
+  **Go back to this** in My changes restores one, keeping how it is now as a version too.
+- **Plain words:** the four event conditions the editor didn't know are named (*Sigurd goes into Chalphy*,
+  *someone wins at the arena of …*, *Quan is beaten (dies or leaves the battle)*, *fights … up close*), armies
+  are named instead of numbered (army relations too: *… and … are enemies*), and unnamed speakers show as
+  "Someone". Game IDs, event bytes and message codes are hidden unless you turn on **⋯ → Advanced view**.
+
+Download **BuilderOfTheHolyWar-2.1.zip**. The PC port is still 1.1.
+
+---
+
 # FE4 PC Port 1.1 and Builder of the Holy War 2.0
 
 ### PC port 1.1

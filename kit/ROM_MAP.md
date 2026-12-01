@@ -385,12 +385,16 @@ and 785 messages, with every script decoded to its end.
 | `$16` | talk, same layout as `$04`; used from chapter 6 on (also enemy recruits) | V: Lana → Julia runs Lana's "Julia, right? Hello there!" |
 | `$0C` | unit A next to unit B? `[flag][unit A][unit B][?][?]` | both orders listed, also between enemies |
 | `$0D` | battle starts between units | boss quotes (Gerrard "Go to hell…") |
+| `$05` | a unit goes into a castle `[flag][unit word][location word]` (mode 4, raised from the unit menu at `$81:AEE3`/`$81:B068` with `$0EBD` = the unit, `$0EBF` = where it stands, `$84:96DA`; no match opens the castle menu, `$8C:EDD0`) | 2.1: the Prologue's `05 18 0001 0000`, Sigurd back in Chalphy: "might I recommend stopping by the castle town" |
+| `$07` | a unit wins at a castle's arena `[flag][unit word, $FFFF = anyone][location word]` (mode 6, raised at `$80:BA0D` and `$8A:97CF`; `$0EBF` = the arena's location, `$089F` from `$87:EC42`) | 2.1: chapter 2's five `07 17 FFFF 000n` run Holyn's "Nobody here's ever bested me before" |
+| `$0E` | battle between units, as `$0D` (mode `$14`, 9 bytes) but only while `$7E:4EAB` < 3 | Jamke and Sandima's quote; the editor says "fights … up close" |
+| `$0F` | a unit is beaten `[flag][unit word][FFFF]` (mode `$17`, raised at `$81:AE83` and `$81:B0C2`): dies, or leaves the battle as Quan and Ethlyn do early on | 2.1: Prologue and chapter 1 `0F FF 0006 FFFF` runs Ethlyn's "Quan! Hold on! … I'm taking you home" |
 | `$1A` | unit dies `[flag][dying unit word][other word]` (mode `$18`, raised at `$84:B981`; `$FFFF` = anyone) | Midir's dying line; the editor's "boss" win (1.3) is `1A flag uu uu FF FF` |
 | `$2B` | go-to (word address) | |
 | `$30` | run scene `[once-bit][scene word]` via `$80:C1CB` | fails (carry set) while a scene runs (`$171A` ≠ 0): one scene per pass |
 | `$31`/`$32` | show message `[speaker][ptr24][…]` | |
 | `$4B` | set army slot `[slot][army ID]` | V: Prologue slot 1 = army 2 (Evans) |
-| `$4D` | army relation? `[a][b][c]` | |
+| `$4D` | army relation `[relation][slot a][slot b]`: 1 = enemies, 2 = allies | the Prologue's six (see *New armies*) |
 | `$4E` | deploy list `[n]` | V |
 | `$4F` | deploy inline list | |
 | `$20`/`$25`/`$2E` | 2-byte no-ops (`66 66`) | |
@@ -1851,7 +1855,7 @@ ranges in a table that a value fits (`lo-1 < v` signed, `v <= hi`), else E.
 - What the map area flags (bits 10–15 of each cell) do.
 - Meaning of most remaining event and scene opcodes. They decode and edit
   correctly, but are labeled `OP_xx` / `SC_xx`.
-- Army record bytes +1/+2, event `$4D`, and the unidentified AI opcodes
+- Army record bytes +1/+2 and the unidentified AI opcodes
 - Text referenced from places other than event and scene commands, such as
   villages and some battle quotes
 - The +2, +6 and +8 lists in each chapter's info block

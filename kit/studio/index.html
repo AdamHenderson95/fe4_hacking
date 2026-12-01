@@ -41,11 +41,18 @@
   </nav>
   <main class="main">
     <header class="topbar">
-      <h1 class="page-title" id="pageTitle"></h1>
+      <div class="navbtns">
+        <button class="icon-btn" id="btnBack" aria-label="Back" title="Back (Alt+←)" disabled><svg viewBox="0 0 20 20"><path d="M12.5 4 6.5 10l6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button class="icon-btn" id="btnFwd" aria-label="Forward" title="Forward (Alt+→)" disabled><svg viewBox="0 0 20 20"><path d="m7.5 4 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      </div>
+      <div class="crumbs"><h1 class="page-title" id="pageTitle"></h1><span class="crumb-here" id="crumbHere"></span></div>
+      <button class="searchbtn" id="btnSearch" title="Search everything (Ctrl+K)"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m12.5 12.5 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Search</span><kbd>Ctrl K</kbd></button>
       <div class="topbar-tools">
-        <span class="dirty" id="dirty" hidden>Unsaved changes</span>
+        <span class="savestate" id="dirty" role="status" hidden></span>
+        <button class="btn btn-line btn-sm" id="btnChanges" aria-pressed="false" title="Everything you changed from the game, and earlier versions">My changes</button>
         <button class="icon-btn" id="btnUndo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 20 20"><path d="M8 4 3 9l5 5M3.5 9H12a5 5 0 0 1 0 10h-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         <button class="icon-btn" id="btnRedo" title="Redo (Ctrl+Y)" aria-label="Redo"><svg viewBox="0 0 20 20"><path d="m12 4 5 5-5 5M16.5 9H8a5 5 0 0 0 0 10h2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button class="icon-btn" id="btnMore" title="View options" aria-label="View options" aria-haspopup="dialog"><svg viewBox="0 0 20 20"><circle cx="4.5" cy="10" r="1.6" fill="currentColor"/><circle cx="10" cy="10" r="1.6" fill="currentColor"/><circle cx="15.5" cy="10" r="1.6" fill="currentColor"/></svg></button>
       </div>
     </header>
     <div class="page" id="page"></div>

@@ -1,11 +1,12 @@
 // Skills: FE4's own skills (who has them, their numbers) and new ones (what they do, who has them,
 // how they look in the Skills menu).  Every change is checked by building the skills into a copy of
 // the ROM, and the result shows at the top of the sheet.
-import { api, h, toast, setField, loadTables, refreshSession } from '../app.js';
+import { api, h, toast, setField, loadTables, refreshSession, registerOpener, here } from '../app.js';
 
 const st = { sel: 19 };
 try { Object.assign(st, JSON.parse(sessionStorage.getItem('fe4studio-skills') || '{}')); } catch (e) { /* none */ }
 const remember = () => { try { sessionStorage.setItem('fe4studio-skills', JSON.stringify(st)); } catch (e) { /* none */ } };
+registerOpener('skills', t => { if (t.id !== undefined) st.sel = t.id; remember(); });
 
 const STATS = ['Str', 'Mag', 'Skl', 'Spd', 'Def', 'Res', 'Lck'];
 const BONUS_FIELDS = [['atk', 'Attack'], ['def', 'Defence'], ['hit', 'Hit'], ['avoid', 'Avoid'], ['crit', 'Critical'], ['speed', 'Attack speed']];
@@ -87,6 +88,7 @@ export async function skillsPage(root) {
     sheetWrap.replaceChildren();
     const s = K.skills.find(x => x.id === st.sel) || K.skills[0];
     if (!s) return;
+    here(s.name, { page: 'skills', id: s.id });
     const sheet = h('article', { class: 'sheet sksheet' });
     const nameEl = s.new ? h('input', { class: 'in skname', value: s.name, 'aria-label': 'Skill name', maxlength: 15 }) : h('h2', {}, s.name);
     if (s.new) nameEl.onchange = () => edit({ op: 'rename', row: s.row, name: nameEl.value }, `Renamed to ${nameEl.value}`);

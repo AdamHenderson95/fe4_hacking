@@ -1,9 +1,9 @@
 // Builder of the Holy War: app shell (session, navigation, saving, undo, build / test play, jobs).
 import { homePage } from './pages/home.js';
-import { charactersPage, openCharacter } from './pages/characters.js';
+import { charactersPage } from './pages/characters.js';
 import { classesPage } from './pages/classes.js';
-import { mapsPage, setMapChapter } from './pages/maps.js';
-import { eventsPage, openEventAt } from './pages/events.js';
+import { mapsPage } from './pages/maps.js';
+import { eventsPage } from './pages/events.js';
 import { itemsPage } from './pages/items.js';
 import { armiesPage } from './pages/armies.js';
 import { portraitsPage } from './pages/portraits.js';
@@ -15,6 +15,7 @@ import { skillsPage } from './pages/skills.js';
 import { lovePage } from './pages/love.js';
 import { soonPage } from './pages/soon.js';
 import { musicPage } from './pages/music.js';
+import { openSearch, openChanges, reloadChanges, openMore } from './shell.js';
 
 const TOKEN = location.hash.slice(1).split('/')[0] || sessionStorage.getItem('fe4studio-token') || '';
 try { sessionStorage.setItem('fe4studio-token', TOKEN); } catch (e) { /* storage may be off */ }
@@ -59,14 +60,19 @@ export function toast(msg, err) {
 export const app = { session: null, tables: {}, page: null };
 
 export async function refreshSession() {
+  const before = app.session;
   app.session = await api('session');
   const s = app.session;
   document.getElementById('projectName').textContent = s.projectName ? s.projectName : 'No project open';
-  document.getElementById('dirty').hidden = !s.dirty;
+  document.body.classList.toggle('adv', !!s.advanced);
+  saveState(s);
+  if (s.dirty && s.autosave && s.project) autosaveSoon();
+  if (before && (before.canUndo !== s.canUndo || before.canRedo !== s.canRedo || before.dirty !== s.dirty || s.dirty)) changesSoon();
   document.getElementById('btnUndo').disabled = !s.canUndo;
   document.getElementById('btnRedo').disabled = !s.canRedo;
   for (const id of ['btnSave', 'btnBuild', 'btnIps', 'btnPlay']) document.getElementById(id).disabled = !s.project;
   document.getElementById('btnSave').disabled = !s.dirty;
+  document.getElementById('btnChanges').disabled = !s.project;
   document.title = (s.projectName ? s.projectName + (s.dirty ? ' (unsaved)' : '') + ' - ' : '') + 'Builder of the Holy War';
   return s;
 }
@@ -101,11 +107,37 @@ async function undoRedo(which) {
   toast(which === 'undo' ? 'Undid a change' : 'Redid a change');
 }
 
-export async function save() {
+export async function save(quiet) {
+  clearTimeout(autosaveTimer);
   if (!app.session?.dirty) return;
-  await api('save', {});
+  saving = true; saveState(app.session);
+  try { await api('save', {}); }
+  finally { saving = false; }
   await refreshSession();
-  toast('Saved');
+  if (!quiet) toast('Saved');
+}
+
+// ---------------------------------------------------------------- saving by itself (2.1)
+let autosaveTimer, saving = false, saveFailed = false, changesTimer;
+function autosaveSoon() {
+  clearTimeout(autosaveTimer);
+  autosaveTimer = setTimeout(() => {
+    save(true).then(() => { saveFailed = false; }).catch(e => { saveFailed = true; saveState(app.session); toast("Couldn't save: " + e.message, true); });
+  }, 1200);
+}
+function changesSoon() { clearTimeout(changesTimer); changesTimer = setTimeout(reloadChanges, 700); }
+function saveState(s) {
+  const el = document.getElementById('dirty');
+  el.hidden = !s?.project;
+  el.className = 'savestate' + (s?.dirty && (!s.autosave || saveFailed) ? ' unsaved' : '');
+  el.textContent = saving ? 'Saving…' : !s?.dirty ? 'All changes saved' : s.autosave && !saveFailed ? 'Saving…' : 'Unsaved changes';
+}
+
+export async function setSetting(key, value) {
+  await api('settings', { [key]: value });
+  await refreshSession();
+  if (key === 'advanced') toast(value ? 'Advanced view: game IDs, bytes and codes are shown' : 'Plain view: game IDs, bytes and codes are hidden');
+  if (key === 'autosave') toast(value ? 'Changes are saved as you make them' : 'Save with Ctrl+S');
 }
 
 // ---------------------------------------------------------------- jobs (build, test play, new project)
@@ -157,10 +189,8 @@ async function checkHack() {
     if (!L) return null;
     return h('button', { class: 'btn btn-line btn-sm', onclick: () => {
       modal.remove();
-      if (L.page === 'maps') { setMapChapter(L.ch, null, L.x !== undefined ? { x: L.x, y: L.y, row: L.row } : null); go('maps'); }
-      else if (L.page === 'events') { if (L.ch !== undefined) openEventAt(L.ch, L.line); go('events'); }
-      else if (L.page === 'characters') openCharacter(L.group, L.row);
-      else go(L.page);
+      if (L.page === 'maps') openTarget({ page: 'maps', ch: L.ch, cell: L.x !== undefined ? { x: L.x, y: L.y, row: L.row } : null });
+      else openTarget(L);
     } }, 'Show');
   };
   async function run() {
@@ -242,6 +272,23 @@ async function testPlay() {
   } catch (e) { toast(e.message, true); }
 }
 
+// ---------------------------------------------------------------- things Ctrl+K can do
+const hasProject = () => !!app.session?.project;
+export const ACTIONS = {
+  save: { label: 'Save', keys: 'Ctrl+S', run: () => save().catch(e => toast(e.message, true)), when: hasProject },
+  changes: { label: 'My changes', run: () => { if (!document.querySelector('.chpanel')) openChanges(); }, when: hasProject },
+  check: { label: 'Check my hack', run: () => checkHack(), when: hasProject },
+  build: { label: 'Build ROM', run: () => build(), when: hasProject },
+  ips: { label: 'Create IPS patch', run: () => ipsPatch(), when: hasProject },
+  play: { label: 'Test play', keys: 'F6', run: () => testPlay(), when: hasProject },
+  undo: { label: 'Undo', keys: 'Ctrl+Z', run: () => undoRedo('undo').catch(e => toast(e.message, true)), when: () => app.session?.canUndo },
+  redo: { label: 'Redo', keys: 'Ctrl+Y', run: () => undoRedo('redo').catch(e => toast(e.message, true)), when: () => app.session?.canRedo },
+  advOn: { label: 'Advanced view: show game IDs, bytes and codes', run: () => setSetting('advanced', true), when: () => !app.session?.advanced },
+  advOff: { label: 'Plain view: hide game IDs, bytes and codes', run: () => setSetting('advanced', false), when: () => app.session?.advanced },
+  autoOn: { label: 'Save automatically', run: () => setSetting('autosave', true), when: () => !app.session?.autosave },
+  autoOff: { label: 'Stop saving automatically', run: () => setSetting('autosave', false), when: () => app.session?.autosave },
+};
+
 // ---------------------------------------------------------------- pages
 const PAGES = {
   home: { title: 'Project', make: homePage },
@@ -261,12 +308,75 @@ const PAGES = {
   openings: { title: 'Openings', make: openingsPage, needsProject: true },
 };
 
+export const PAGE_LIST = () => Object.entries(PAGES).filter(([, p]) => !p.needsProject || app.session?.project).map(([k, p]) => [k, p.title]);
+
+// ---------------------------------------------------------------- going places (2.1)
+// A target says where something is: {page, ...what to select there}. Pages register an opener that
+// selects it (they're called before the page is drawn) and report what they show with here().
+export function registerOpener(page, fn) { (globalThis.__fe4openers ||= {})[page] = fn; }
+
+let curKey = null, replaying = false;
+const hist = [];
+let hpos = -1;
+
+export function openTarget(t, fromHistory = false) {
+  if (!t?.page) return;
+  if (t.page === 'action') { ACTIONS[t.action]?.run(); return; }
+  (globalThis.__fe4openers || {})[t.page]?.(t);
+  replaying = fromHistory;
+  if (curKey === t.page) show(); else go(t.page);
+}
+
+/** A page says what it shows now: a short label for the breadcrumb and a target to come back to. */
+export function here(label, t) {
+  const el = document.getElementById('crumbHere');
+  el.replaceChildren(...(label ? [h('span', { class: 'crumbsep', 'aria-hidden': 'true' }, '›'), h('span', {}, label)] : []));
+  if (!t) return;
+  const e = { t, label }, cur = hist[hpos];
+  if (replaying || (cur && cur.t.page === t.page && (Object.keys(cur.t).length === 1 || JSON.stringify(cur.t) === JSON.stringify(t)))) {
+    if (cur && cur.t.page === t.page) hist[hpos] = e;
+  } else {
+    hist.splice(hpos + 1);
+    hist.push(e);
+    if (hist.length > 100) hist.shift();
+    hpos = hist.length - 1;
+  }
+  navButtons();
+}
+
+function navButtons() {
+  const b = document.getElementById('btnBack'), f = document.getElementById('btnFwd');
+  b.disabled = hpos <= 0; f.disabled = hpos >= hist.length - 1;
+  b.title = hpos > 0 ? `Back to ${hist[hpos - 1].label || PAGES[hist[hpos - 1].t.page]?.title} (Alt+←)` : 'Back (Alt+←)';
+  f.title = hpos < hist.length - 1 ? `Forward to ${hist[hpos + 1].label || PAGES[hist[hpos + 1].t.page]?.title} (Alt+→)` : 'Forward (Alt+→)';
+}
+
+function step(d) {
+  const n = hpos + d;
+  if (n < 0 || n >= hist.length) return;
+  hpos = n;
+  openTarget(hist[n].t, true);
+  navButtons();
+}
+
+/** A button that opens something in its editor. */
+export function link(t, text, cls = 'xlink') {
+  return h('button', { type: 'button', class: cls, title: `Open in ${PAGES[t.page]?.title || 'its editor'}`, onclick: e => { e.stopPropagation(); openTarget(t); } }, text);
+}
+
+/** Draw the current page again (after something changed it from outside). */
+export async function rerender() { await show(); }
+
 async function show() {
   let key = (location.hash.split('/')[1] || '').replace(/[^a-z]/g, '');
   if (!PAGES[key]) key = app.session?.project ? 'characters' : 'home';
   if (PAGES[key].needsProject && !app.session?.project) key = 'home';
   const p = PAGES[key];
+  const pageChanged = curKey !== key;
+  curKey = key;
   document.getElementById('pageTitle').textContent = p.title;
+  document.getElementById('crumbHere').replaceChildren();
+  if (pageChanged && !replaying) here('', { page: key });
   for (const a of document.querySelectorAll('#nav a')) {
     if (a.dataset.page === key) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
@@ -277,6 +387,7 @@ async function show() {
   } catch (e) {
     root.append(h('div', { class: 'empty' }, e.message));
   }
+  replaying = false;
 }
 
 export function go(page) { location.hash = TOKEN + '/' + page; }
@@ -292,9 +403,17 @@ async function start() {
   document.getElementById('btnUndo').onclick = () => undoRedo('undo').catch(e => toast(e.message, true));
   document.getElementById('btnRedo').onclick = () => undoRedo('redo').catch(e => toast(e.message, true));
   document.getElementById('jobClose').onclick = () => { document.getElementById('job').hidden = true; };
+  document.getElementById('btnSearch').onclick = () => openSearch();
+  document.getElementById('btnChanges').onclick = () => openChanges();
+  document.getElementById('btnMore').onclick = e => openMore(e.currentTarget);
+  document.getElementById('btnBack').onclick = () => step(-1);
+  document.getElementById('btnFwd').onclick = () => step(1);
+  navButtons();
   addEventListener('keydown', e => {
     const k = e.key.toLowerCase();
-    if ((e.ctrlKey || e.metaKey) && k === 's') { e.preventDefault(); save().catch(er => toast(er.message, true)); }
+    if ((e.ctrlKey || e.metaKey) && (k === 'k' || k === 'p')) { e.preventDefault(); openSearch(); }
+    else if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !document.activeElement?.matches('input, textarea, select')) { e.preventDefault(); step(e.key === 'ArrowLeft' ? -1 : 1); }
+    else if ((e.ctrlKey || e.metaKey) && k === 's') { e.preventDefault(); save().catch(er => toast(er.message, true)); }
     else if ((e.ctrlKey || e.metaKey) && (k === 'y' || (k === 'z' && e.shiftKey))) {
       if (document.activeElement?.matches('input, textarea')) return;
       e.preventDefault(); undoRedo('redo').catch(er => toast(er.message, true));

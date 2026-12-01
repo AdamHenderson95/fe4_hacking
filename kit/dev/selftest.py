@@ -394,9 +394,100 @@ def _evt_has(d, ch, hexstart):
     return False
 
 
+def changes(rom, work):
+    """My changes and versions (2.1): a copy of the clean project, edited, compared with the clean one."""
+    import fe4changes
+    from fe4project import Project
+    clean = os.path.join(work, 't_clean')
+    proj = os.path.join(work, 't_changes')
+    shutil.rmtree(proj, ignore_errors=True)
+    shutil.copytree(clean, proj)
+    p = Project(proj)
+
+    def none_yet():
+        g = fe4changes.compare(p, clean)
+        assert g == [], g
+    check('changes: a fresh project changes nothing', none_yet)
+
+    def edit_and_list():
+        p.set_many([('units_playable', 0, 'str', '12'), ('classes', 2, 'g_hp', '99')])
+        p.paint(1, [(0, 5), (1, 5)])
+        d = p.dialogue()
+        key = d.order[3]
+        p.set_message(key, 'Hello.{01}')
+        name = next(f for f in p.evt_files() if f.startswith('ch01_'))
+        f = p.evt(name)
+        i = next(i for i, ln in enumerate(f.lines) if ln.split(':', 1)[-1].strip().startswith('02 01 00 00'))
+        hexs = ' '.join(f.lines[i].split(':', 1)[1].split(';')[0].split())
+        p.set_command(name, i, hexs[:-5] + ' 07 00', 'changed')
+        p.save()
+        g = fe4changes.compare(p, clean)
+        ids = sorted(it['id'] for x in g for it in x['items'])
+        want = sorted(['cell:units_playable:0:0', 'cell:classes:2:2', 'map:1', f'msg:{key}', f'evt:events/{name}'])
+        assert ids == want, ids
+        return name, key
+    r = check('changes: edits are listed by page', edit_and_list)
+
+    def comments_only():
+        name = r[0]
+        f = p.evt(name)
+        i = next(i for i, ln in enumerate(f.lines) if ';' in ln and fe4changes._evt_keys([ln]))
+        p.edit([('evt', name, i, f.lines[i], f.lines[i].split(';')[0] + '; another comment')])
+        assert len([1 for x in fe4changes.compare(p, clean) for it in x['items'] if it['id'].startswith('evt:')]) == 1
+    if r:
+        check('changes: event comments alone are no change', comments_only)
+
+    def undo_each():
+        g = fe4changes.compare(p, clean)
+        for x in g:
+            for it in x['items']:
+                assert it['undo'], it
+                fe4changes.undo_item(p, clean, it['id'])
+        assert fe4changes.compare(p, clean) == []
+        p.undo()                                   # Ctrl+Z brings the last one back
+        assert len([1 for x in fe4changes.compare(p, clean) for it in x['items']]) == 1
+        p.redo()
+        p.save()
+    if r:
+        check('changes: each can be undone, and Ctrl+Z brings it back', undo_each)
+
+    def inserted_row():
+        t = p.table('talks')
+        row = dict(t.rows[0])
+        p.edit([('rows', 'talks', 0, [], [row])])           # a row inserted at the top shifts all the others
+        items = [it for x in fe4changes.compare(p, clean) for it in x['items'] if 'talks' in it['id']]
+        assert [it['id'] for it in items] == ['row:talks:0'], [it['id'] for it in items]
+        p.undo()
+    if r:
+        check('changes: an inserted row is one change, not a shifted table', inserted_row)
+
+    def versions():
+        v = fe4changes.versions(proj)
+        assert v, 'no version kept'
+        first = v[-1]['id']
+        p.set_many([('classes', 3, 'g_hp', '5')])
+        p.save()
+        n = fe4changes.restore(proj, first)
+        assert n >= 1, n
+        q = Project(proj)
+        assert fe4changes.compare(q, clean) == [], 'not back to the start'
+        back = fe4changes.versions(proj)[0]
+        assert back['restore']
+        fe4changes.restore(proj, back['id'])
+        q = Project(proj)
+        assert q.table('classes').rows[3]['g_hp'] == '5'
+    check('versions: saving keeps them; going back and forth works', versions)
+
+    def cond_names():
+        import fe4events as E
+        for op in (0x05, 0x07, 0x0E, 0x0F):
+            assert '?' not in E.EV_NAMES[op] and not E.EV_NAMES[op].endswith(('_05', '_07')), E.EV_NAMES[op]
+    check('events: every condition the game uses has a name', cond_names)
+
+
 def main():
     rom, work = sys.argv[1], sys.argv[2]
-    phases = sys.argv[3:] or ['roundtrip', 'reads', 'edits']
+    phases = sys.argv[3:] or ['roundtrip', 'reads', 'edits', 'changes']
     os.makedirs(work, exist_ok=True)
     os.environ.setdefault('HOME', work)
     t = time.time()

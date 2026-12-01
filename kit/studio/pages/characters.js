@@ -1,5 +1,5 @@
 // Characters: a roster of portraits and a status-screen style sheet for the selected unit.
-import { api, h, app, toast, setField, loadTables, go, refreshSession } from '../app.js';
+import { api, h, app, toast, setField, loadTables, go, refreshSession, registerOpener, openTarget, here, link } from '../app.js';
 import { showPortrait } from './portraits.js';
 
 const GROUPS = [
@@ -17,7 +17,8 @@ try { Object.assign(state, JSON.parse(sessionStorage.getItem('fe4studio-chars') 
 const remember = () => { try { sessionStorage.setItem('fe4studio-chars', JSON.stringify(state)); } catch (e) { /* none */ } };
 
 /** Open the Characters page on one unit (from another page). */
-export function openCharacter(group, row) { state.group = group; state.row = row; state.query = ''; remember(); go('characters'); }
+export function openCharacter(group, row) { openTarget({ page: 'characters', group, row }); }
+registerOpener('characters', t => { if (t.group) state.group = t.group; if (t.row !== undefined) state.row = t.row; state.query = ''; remember(); });
 
 const portraitUrl = (n, s) => `/gfx/portrait/${n}.png?s=${s}`;
 
@@ -158,9 +159,11 @@ export async function charactersPage(root) {
     const r = state.row !== null ? t.rows[state.row] : null;
     sheetWrap.replaceChildren();
     if (!r) {
+      here(GROUPS.find(g => g.key === table)?.label || '', { page: 'characters', group: table });
       sheetWrap.append(h('div', { class: 'empty' }, h('p', {}, GROUPS.find(g => g.key === table).hint), h('p', {}, 'Choose a unit on the left.')));
       return;
     }
+    here(unitName(table, r), { page: 'characters', group: table, row: state.row });
     const row = r._row;
     const sheet = h('article', { class: 'sheet', 'aria-label': unitName(table, r) });
     sheetWrap.append(sheet);
@@ -175,7 +178,7 @@ export async function charactersPage(root) {
       : null;
     if (nameEl) T.names.rows[nameRow]._row = nameRow;
     const facts = h('div', { class: 'facts' },
-      labeled('Class', select(table, row, 'class', classOptions(), { after: () => { r._class_name = classOf(r)?._name; drawSheet(); drawGrid(); } })),
+      labeled('Class', select(table, row, 'class', classOptions(), { after: () => { r._class_name = classOf(r)?._name; drawSheet(); drawGrid(); } }), classOf(r) ? link({ page: 'classes', row: classOf(r)._row }, 'Open') : null),
       labeled('Level', input(table, row, 'level', { num: true })),
       labeled('Gender', select(table, row, 'gender', [['0', 'Male'], ['1', 'Female']])));
     if ('authority' in r) facts.append(labeled('Leadership stars', input(table, row, 'authority', { num: true, title: '0 to 5 stars' })));
@@ -241,7 +244,8 @@ export async function charactersPage(root) {
     for (const f of ['item1', 'item2', 'item3']) if (f in r) {
       const others = (hold[r[f]] || []).filter(n => n !== unitName(table, r));
       items.append(h('div', { class: 'item-row' }, h('span', { class: 'n' }, f.slice(-1)),
-        select(table, row, f, itemOptions(), { label: `Item ${f.slice(-1)}`, after: drawSheet })));
+        select(table, row, f, itemOptions(), { label: `Item ${f.slice(-1)}`, after: drawSheet }),
+        r[f] !== '255' && T.item_instances.rows[Number(r[f])] ? link({ page: 'items', type: Number(T.item_instances.rows[Number(r[f])].item_type) }, 'Open') : null));
       if (others.length && r[f] !== '255') items.append(h('p', { class: 'note warn', style: 'margin:0 0 0 30px' }, `This item is also given to ${others.join(', ')}. Each item can only have one owner.`));
     }
     right.append(h('h3', {}, 'Items'), items);
@@ -251,7 +255,7 @@ export async function charactersPage(root) {
     if (table === 'units_playable') right.append(...loveSection(r));
     const ids = h('div', { class: 'ids' });
     for (const [f, label] of [['char_id', 'Character ID'], ['name_id', 'Name ID'], ['slot', 'Army slot'], ['unk19', 'Unknown (byte 19)']]) if (f in r) ids.append(labeled(label, input(table, row, f, { num: true })));
-    right.append(h('details', { class: 'more' }, h('summary', {}, 'Game IDs'), ids));
+    right.append(h('details', { class: 'more adv-only' }, h('summary', {}, 'Game IDs'), ids));
     body.append(left, right);
   }
 
@@ -281,7 +285,7 @@ export async function charactersPage(root) {
     right.append(h('h3', {}, 'Skills they can inherit'), skillChips(table, row, 'inherit_skills', false));
     const ids = h('div', { class: 'ids' });
     for (const [f, label] of [['char_id', 'Character ID'], ['name_id', 'Name ID'], ['slot', 'Army slot'], ['born_flag', 'Born flag']]) if (f in r) ids.append(labeled(label, input(table, row, f)));
-    right.append(h('details', { class: 'more' }, h('summary', {}, 'Game IDs'), ids));
+    right.append(h('details', { class: 'more adv-only' }, h('summary', {}, 'Game IDs'), ids));
     body.append(left, right);
   }
 
