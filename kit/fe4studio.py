@@ -58,7 +58,7 @@ import fe4skillanim                # noqa: E402
 from fe4project import Project, load_settings, save_settings   # noqa: E402
 
 APP = 'Builder of the Holy War'
-VERSION = '2.3'
+VERSION = '2.3.1'
 STATIC = os.path.join(KIT, 'studio')
 
 # ---------------------------------------------------------------- state
@@ -1092,7 +1092,7 @@ def api_session(b, q):
             'dirty': bool(p and p.dirty()), 'canUndo': bool(p and p.undo_stack), 'canRedo': bool(p and p.redo_stack),
             'changes': getattr(p, 'changes', 0) if p else 0,
             'port': port_exe(), 'hoverStats': bool(settings.get('hover_stats', False)), 'msu': bool(settings.get('msu', False)),
-            'advanced': bool(settings.get('advanced', False)), 'autosave': bool(settings.get('autosave', True)),
+            'advanced': bool(settings.get('advanced', False)), 'autosave': bool(settings.get('autosave', True)), 'shorthelp': bool(settings.get('shorthelp', True)),
             'job': job_json()}
 
 
@@ -2790,6 +2790,8 @@ def api_settings(b, q):
         settings['advanced'] = bool(b['advanced'])
     if 'autosave' in b:
         settings['autosave'] = bool(b['autosave'])
+    if 'shorthelp' in b:
+        settings['shorthelp'] = bool(b['shorthelp'])
     save_settings(settings)
     return api_session(b, q)
 

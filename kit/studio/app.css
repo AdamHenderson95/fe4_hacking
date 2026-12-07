@@ -1062,7 +1062,7 @@ textarea.fe4box.bad { border-color: #E1606F; }
 .guidepanel .gstep p { margin: 0; font-size: 14.5px; line-height: 1.4; }
 .guidepanel .gnum { font-weight: 700; color: var(--verdigris); margin-right: 4px; }
 .guidepanel .gfoot { display: flex; gap: 8px; justify-content: space-between; margin-top: 14px; }
-.spot { outline: 3px solid var(--gilt) !important; outline-offset: 3px; animation: spot 1s ease-in-out 3; }
+.spot { outline: 3px solid var(--gilt) !important; outline-offset: 3px; animation: spot 1s ease-in-out 5; }
 @keyframes spot { 50% { outline-color: transparent; } }
 
 /* ---- Balance (2.2) ---- */
@@ -1136,3 +1136,10 @@ textarea.fe4box.bad { border-color: #E1606F; }
 .optabrow { display: flex; align-items: flex-end; gap: 12px; }
 .optabrow .tabs { flex: 1; }
 .optabrow .btn { margin-bottom: 6px; }
+
+/* ---- flagged units, short help (2.3.1) ---- */
+.munit.flagged { outline: 3px solid #E0453B; outline-offset: 1px; z-index: 3; animation: flagpulse 1.4s ease-in-out infinite; }
+@keyframes flagpulse { 50% { outline-color: rgba(224, 69, 59, .35); } }
+.hint.folded:not(.open) > .hintfull { display: none; }
+.hint.folded.open > .hintshort { display: none; }
+.hintmore { border: 0; background: none; padding: 0; color: var(--verdigris); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }

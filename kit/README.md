@@ -1,6 +1,6 @@
 # fe4kit: FE4 hacking toolkit (Project Naga ROM)
 
-**Builder of the Holy War 2.3** (1.0 was the first public release; test
+**Builder of the Holy War 2.3.1** (1.0 was the first public release; test
 builds were numbered up to v57, and the "kit vNN" notes below refer to those).
 1.1 added right-click cards on the Maps page for placing units, reinforcements
 and events, danger zones, and testing a chapter in the PC port. 1.2 adds what
@@ -737,7 +737,8 @@ default browser). The editor runs on your PC only: nothing is sent anywhere.
 | | |
 |---|---|
 | **Start** (2.2, top of the sidebar) | "What do you want to make?": goals in plain words (*Your first hack in 10 minutes*, *Add a character who joins later*, *Change a boss*, *Make a class stronger*, *Rebalance the game*, *Add enemies or reinforcements*, *Redraw a map*, *Rewrite a chapter's story*, *Make an opening*, *Share your hack* and more). Picking one opens a checklist beside the page; **Go there** opens the right page for each step and highlights the button to press. Hide it with ×; the **Guide 2/5** button in the top bar brings it back. Start also lists the last places you opened and how many changes the hack has so far. Goals are in Ctrl+K too. |
-| **Problems where they are** (2.3) | About six seconds after you stop editing, the editor runs Check my hack by itself. What it finds shows as a red count next to the page in the sidebar, a **⚠ n** button in the top bar (it opens the full list), and a strip along the top of the page with **Show** buttons. On pages with chapters (Maps, Events, Armies) the strip lists only the chapter on screen. × hides it until the editor is opened again. |
+| **Problems where they are** (2.3) | About six seconds after you stop editing, the editor runs Check my hack by itself. What it finds shows as a red count next to the page in the sidebar, a **⚠ n** button in the top bar (it opens the full list), and a strip along the top of the page with **Show** buttons. On pages with chapters (Maps, Events, Armies) the strip lists only the chapter on screen, and on Maps the units it points at are outlined in red. × hides it until the editor is opened again. |
+| **Short help** (2.3.1, ⋯ menu, on by default) | Long help paragraphs show their first sentence and a **more** link for the rest (the whole text is also in the tooltip). Turn it off to see every paragraph in full. |
 | **Play from where you are** (2.3) | **▶ Test this chapter** on Maps and **▶ Play this chapter** on Events build the game and start a new game straight in the chapter on screen; **▶ Watch it in the game** on Openings opens the PC port, where the opening plays after the Nintendo logo. |
 | **Empty panes** (2.3) | Where a page has nothing chosen yet (Characters, Classes, Items, Events, Armies, Portraits), it shows what the page is for, what you opened there lately and the goals that start there. |
 | **A look around** (2.3) | The first time Start opens, five short cards point out the sidebar, the goals, search, My changes and Test play. **Show me around** on Start (or in Ctrl+K) plays them again. |

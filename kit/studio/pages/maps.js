@@ -1,5 +1,6 @@
 // Maps: paint chapter maps with the game's own tiles; drag castles, villages and units into place.
 import { api, h, app, toast, refreshSession, go, setField, watchJob, registerOpener, here } from '../app.js';
+import { markFindings } from '../shell.js';
 import { openEventAt, openTimeline } from './events.js';
 import { mapActions } from './mapcards.js';
 
@@ -269,6 +270,7 @@ export async function mapsPage(root) {
       e.onpointerdown = ev => startMove(ev, { type: 'unit', row: u._row }, Number(u.x), Number(u.y));
       objs.append(e);
     }
+    markFindings(objs);
   }
 
   function markSelected() {

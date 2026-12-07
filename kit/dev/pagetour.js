@@ -214,9 +214,10 @@ function png(w, h, f) {
   await p.click('#btnChanges'); await p.waitForTimeout(300);
   // Advanced view on and off
   where = 'Advanced view';
-  await p.click('#btnMore'); await p.locator('.moremenu input').nth(1).check(); await p.waitForTimeout(800);
+  const advBox = p.locator('.moremenu label:has-text("Advanced view") input');
+  await p.click('#btnMore'); await advBox.check(); await p.waitForTimeout(800);
   if (!(await p.evaluate(() => document.body.classList.contains('adv')))) problems.push('Advanced view: did not turn on');
-  await p.locator('.moremenu input').nth(1).uncheck(); await p.waitForTimeout(800);
+  await advBox.uncheck(); await p.waitForTimeout(800);
   await p.keyboard.press('Escape');
   // problems where they are: after the automatic check, the sidebar count and the strip on the page
   where = 'problems in place';
@@ -230,6 +231,7 @@ function png(w, h, f) {
     await p.waitForTimeout(3500);
     const strip = await p.isVisible('#pageFind');
     if (!strip) problems.push(`problems in place: no strip on ${pg} after Show`);
+    if (pg === 'maps' && !(await p.$('.munit.flagged'))) problems.push('problems in place: the unit is not outlined on the map');
     console.log('strip on', pg, strip ? (await p.textContent('#pageFind')).slice(0, 120) : 'hidden');
     await p.screenshot({ path: `${shots}/problems_strip.png` });
     const sh = await p.$('#pageFind button:has-text("Show")');

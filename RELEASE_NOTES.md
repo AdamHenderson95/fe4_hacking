@@ -1,3 +1,13 @@
+# Builder of the Holy War 2.3.1
+
+- **Units a problem points at are outlined in red on Maps** (the problem is in their tooltip too).
+- **Short help** (⋯ menu, on by default): long help paragraphs show their first sentence and a **more** link;
+  turn it off to see them in full.
+
+Download **BuilderOfTheHolyWar-2.3.1.zip**. The PC port is still 1.1.
+
+---
+
 # Builder of the Holy War 2.3
 
 The editor tells you what's wrong where it is, and lets you play from where you are.

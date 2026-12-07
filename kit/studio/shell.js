@@ -227,6 +227,7 @@ export function openMore(btn) {
   };
   const menu = h('div', { class: 'moremenu', role: 'dialog', 'aria-label': 'View options' },
     row('Save automatically', 'Every change is saved a moment after you make it.', 'autosave', s.autosave),
+    row('Short help', 'Long help paragraphs show their first sentence; "more" opens the rest.', 'shorthelp', s.shorthelp),
     row('Advanced view', 'Show game IDs, event bytes and message codes.', 'advanced', s.advanced));
   const r = btn.getBoundingClientRect();
   menu.style.top = `${r.bottom + 6}px`;
@@ -266,7 +267,7 @@ export function spotlight(spot) {
     if (!el) { if (++tries < 40) setTimeout(look, 150); return; }
     el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     el.classList.add('spot');
-    setTimeout(() => el.classList.remove('spot'), 3200);
+    setTimeout(() => el.classList.remove('spot'), 5000);
   };
   look();
 }
@@ -359,6 +360,7 @@ export function drawFindings() {
     pill.className = 'btn btn-sm findpill' + (errs ? ' err' : '');
     pill.title = `Check my hack found ${findings.length} thing${findings.length === 1 ? '' : 's'} to look at`;
   }
+  markFindings();
   const strip = document.getElementById('pageFind');
   if (!strip) return;
   const here = currentPlace();
@@ -434,3 +436,46 @@ export function startTour() {
 }
 
 export function tourDone() { try { return !!localStorage.getItem('fe4studio-toured'); } catch (e) { return true; } }
+
+/** Outline the map's units that a finding points at (Maps calls this after drawing its units). */
+export function markFindings(root = document) {
+  const here = currentPlace();
+  const mine = here?.page === 'maps' ? findings.filter(f => f.link?.page === 'maps' && f.link.row !== undefined && f.link.ch === here.ch) : [];
+  const by = new Map(mine.map(f => [String(f.link.row), f]));
+  for (const e of root.querySelectorAll('.munit')) {
+    const f = by.get(e.dataset.row);
+    e.classList.toggle('flagged', !!f);
+    if (f) e.dataset.problem = f.text; else delete e.dataset.problem;
+    if (f && !e.title.includes('⚠')) e.title += `\n⚠ ${f.text}`;
+  }
+}
+
+// ---------------------------------------------------------------- short help text (2.3.1)
+// With "Short help" on, a long hint shows its first sentence and a "more" button for the rest.
+export function foldHints(root) {
+  if (!document.body.classList.contains('shorthelp')) return;
+  for (const el of root.querySelectorAll('.hint:not([data-folded])')) {
+    el.dataset.folded = '1';
+    if (el.querySelector('input, select, textarea, button')) continue;
+    const text = el.textContent.trim();
+    const m = text.match(/^(.{20,160}?[.!?:])\s+\S/);
+    if (!m || text.length < 110) continue;
+    const full = h('span', { class: 'hintfull' }, ...el.childNodes);
+    const more = h('button', { type: 'button', class: 'hintmore', 'aria-expanded': 'false' }, 'more');
+    more.onclick = () => { const open = el.classList.toggle('open'); more.textContent = open ? 'less' : 'more'; more.setAttribute('aria-expanded', String(open)); };
+    el.classList.add('folded');
+    el.title = text;
+    el.replaceChildren(h('span', { class: 'hintshort' }, m[1] + ' '), full, ' ', more);
+  }
+}
+
+export function unfoldHints(root) {
+  for (const el of root.querySelectorAll('.hint.folded')) {
+    const full = el.querySelector(':scope > .hintfull');
+    if (full) el.replaceChildren(...full.childNodes);
+    el.classList.remove('folded', 'open');
+    el.removeAttribute('title');
+    delete el.dataset.folded;
+  }
+  for (const el of root.querySelectorAll('.hint[data-folded]')) delete el.dataset.folded;
+}

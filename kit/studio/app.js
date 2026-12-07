@@ -15,7 +15,7 @@ import { skillsPage } from './pages/skills.js';
 import { lovePage } from './pages/love.js';
 import { soonPage } from './pages/soon.js';
 import { musicPage } from './pages/music.js';
-import { openSearch, openChanges, reloadChanges, openMore, openGuide, guideButton, scheduleCheck, drawFindings, startTour } from './shell.js';
+import { openSearch, openChanges, reloadChanges, openMore, openGuide, guideButton, scheduleCheck, drawFindings, startTour, foldHints, unfoldHints } from './shell.js';
 import { startPage } from './pages/start.js';
 import { balancePage } from './pages/balance.js';
 
@@ -67,6 +67,11 @@ export async function refreshSession() {
   const s = app.session;
   document.getElementById('projectName').textContent = s.projectName ? s.projectName : 'No project open';
   document.body.classList.toggle('adv', !!s.advanced);
+  const shortHelp = !!s.shorthelp;
+  if (document.body.classList.contains('shorthelp') !== shortHelp) {
+    document.body.classList.toggle('shorthelp', shortHelp);
+    if (shortHelp) foldHints(document.getElementById('page')); else unfoldHints(document.getElementById('page'));
+  }
   saveState(s);
   if (s.dirty && s.autosave && s.project) autosaveSoon();
   if (before && (before.canUndo !== s.canUndo || before.canRedo !== s.canRedo || before.dirty !== s.dirty || s.dirty)) changesSoon();
@@ -143,6 +148,7 @@ export async function setSetting(key, value) {
   await refreshSession();
   if (key === 'advanced') toast(value ? 'Advanced view: game IDs, bytes and codes are shown' : 'Plain view: game IDs, bytes and codes are hidden');
   if (key === 'autosave') toast(value ? 'Changes are saved as you make them' : 'Save with Ctrl+S');
+  if (key === 'shorthelp') toast(value ? 'Help shows its first sentence; "more" opens the rest' : 'Help is shown in full');
 }
 
 // ---------------------------------------------------------------- jobs (build, test play, new project)
@@ -283,6 +289,8 @@ export const ACTIONS = {
   save: { label: 'Save', keys: 'Ctrl+S', run: () => save().catch(e => toast(e.message, true)), when: hasProject },
   changes: { label: 'My changes', run: () => { if (!document.querySelector('.chpanel')) openChanges(); }, when: hasProject },
   goals: { label: 'What do you want to make? (goals)', run: () => go('start'), when: hasProject },
+  helpOn: { label: 'Short help: first sentences only', run: () => setSetting('shorthelp', true), when: () => !app.session?.shorthelp },
+  helpOff: { label: 'Show help in full', run: () => setSetting('shorthelp', false), when: () => app.session?.shorthelp },
   tour: { label: 'Show me around the editor', run: () => { go('start'); setTimeout(startTour, 900); }, when: hasProject },
   check: { label: 'Check my hack', run: () => checkHack(), when: hasProject },
   build: { label: 'Build ROM', run: () => build(), when: hasProject },
@@ -438,6 +446,13 @@ async function start() {
   document.getElementById('btnMore').onclick = e => openMore(e.currentTarget);
   document.getElementById('btnGuide').onclick = () => openGuide();
   document.getElementById('btnFindings').onclick = () => checkHack();
+  // short help: fold the hints of whatever a page draws, as it draws it
+  let foldQueued = false;
+  new MutationObserver(() => {
+    if (foldQueued || !document.body.classList.contains('shorthelp')) return;
+    foldQueued = true;
+    requestAnimationFrame(() => { foldQueued = false; foldHints(document.getElementById('page')); });
+  }).observe(document.getElementById('page'), { childList: true, subtree: true });
   document.getElementById('btnBack').onclick = () => step(-1);
   document.getElementById('btnFwd').onclick = () => step(1);
   navButtons();
