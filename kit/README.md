@@ -1,6 +1,6 @@
 # fe4kit: FE4 hacking toolkit (Project Naga ROM)
 
-**Builder of the Holy War 2.1** (1.0 was the first public release; test
+**Builder of the Holy War 2.2** (1.0 was the first public release; test
 builds were numbered up to v57, and the "kit vNN" notes below refer to those).
 1.1 added right-click cards on the Maps page for placing units, reinforcements
 and events, danger zones, and testing a chapter in the PC port. 1.2 adds what
@@ -20,7 +20,12 @@ skipping them. 2.1 makes the editor easier to get around: **search
 everything** with Ctrl+K, names that open their own editor, Back and Forward,
 **My changes** (everything you changed from the game, each one undoable),
 saving by itself with earlier versions kept, and plain words in place of the
-game's codes (an **Advanced view** shows them again). Free software
+game's codes (an **Advanced view** shows them again). 2.2 opens on **Start**:
+"What do you want to make?", with guided goals that take you to each place in
+turn (your first hack in 10 minutes, a new character, a boss, a class, enemies,
+a map, a chapter's story…); the pages are grouped as People, World, Story and
+Art & sound; and **Balance** puts every character, boss, enemy, class and
+weapon in sortable tables where you change many rows at once. Free software
 under the MIT license (`licenses/`).
 
 Make hacks and randomized games of Fire Emblem: Genealogy of the Holy War
@@ -35,9 +40,12 @@ Windows, in app mode; if Edge isn't there it uses Chrome, or opens in your
 default browser). The editor runs on your PC only: nothing is sent anywhere.
 (Up to kit v15 the editor was called FE4 Studio and the program FE4KitEditor.exe.)
 
-1. **Project → Choose your ROM…**, then **New project…** picks a folder and
-   a name; the editor reads the whole game into that project folder. Open
-   an existing project with **Open a project folder…** or from **Recent**.
+1. **Project & settings** (click the project name under the title; it is
+   the first page while no project is open): **Choose your ROM…**, then
+   **New project…** picks a folder and a name; the editor reads the whole
+   game into that project folder. Open an existing project with **Open a
+   project folder…** or from **Recent**. The build options are here too.
+   With a project open the editor starts on **Start** (see *Getting around*).
 2. **Characters** shows every unit as a portrait (read from your ROM). Pick
    one to open their sheet, laid out like the game's status screen
    (**+ New character** adds a first-generation character, 1.2: see "Adding
@@ -431,7 +439,7 @@ default browser). The editor runs on your PC only: nothing is sent anywhere.
    away in the FE4 PC port (FE4Port.zip), without your mods and with its own
    saves. The editor finds FE4.exe when the kit sits in the port's `fe4kit`
    folder (as it comes in FE4Port.zip) or next to it; otherwise it asks once.
-   **Create IPS patch** is the one to give other people: name the patch, add
+   **IPS patch** (Create IPS patch) is the one to give other people: name the patch, add
    who made it and a description, pick where to save it. It writes
    `name.ips` plus `name.txt`, a read-me with your description, which ROM
    the patch needs (Project Naga, headerless or not, with its SHA-1 and
@@ -625,7 +633,7 @@ default browser). The editor runs on your PC only: nothing is sent anywhere.
      (`loop_start = 12.5` in seconds). To find a song's number, play in the PC
      port: its menu (F1) > Audio shows the song playing now.
    - **MSU-1 music for emulators**: with **Make an MSU-1 music version for
-     emulators** ticked on the Project page, **Build ROM** also adds the
+     emulators** ticked on Project & settings, **Build ROM** also adds the
      MSU-1 music hooks to the ROM and writes `name.msu` and `name-17.pcm` (one
      per music file) next to it. bsnes, Snes9x and RetroArch's bsnes / Snes9x
      cores then play your music when they load that ROM; other emulators play
@@ -716,14 +724,16 @@ default browser). The editor runs on your PC only: nothing is sent anywhere.
    `openings/<scene>_l0.png`, `_l1.png`, `_s0.png`… The game plays them with
    a small player the build adds to your ROM.
 
-18. On the Project page, **Add unit stats to the map box** puts the PC port's
+18. On Project & settings, **Add unit stats to the map box** puts the PC port's
    MT / HIT / AS / AVO box into the ROMs and patches you build, so players
    on emulators get it too (the port can still switch it off).
 
-### Getting around (2.1)
+### Getting around (2.1, 2.2)
 
 | | |
 |---|---|
+| **Start** (2.2, top of the sidebar) | "What do you want to make?": goals in plain words (*Your first hack in 10 minutes*, *Add a character who joins later*, *Change a boss*, *Make a class stronger*, *Rebalance the game*, *Add enemies or reinforcements*, *Redraw a map*, *Rewrite a chapter's story*, *Make an opening*, *Share your hack* and more). Picking one opens a checklist beside the page; **Go there** opens the right page for each step and highlights the button to press. Hide it with ×; the **Guide 2/5** button in the top bar brings it back. Start also lists the last places you opened and how many changes the hack has so far. Goals are in Ctrl+K too. |
+| **Balance** (2.2, under People) | Tables of characters, bosses & NPCs, enemies (generic units: level and leadership), classes (bases, growths, Move) and weapons (Mt, Hit, Wt, range, uses, price). Click a heading to sort, type to filter, edit any cell (Enter goes down a row). **Average at level** shows what each character can expect at a level (their stats plus their growths for each level gained, before caps or a promotion). Tick rows (or the box in the heading for every row shown), then **Change**: add, take away, change by % or set a value for one column or every growth at once: one undo step, kept inside the game's limits. **Ideas** fill in common changes (*every enemy +2 levels*, *prices −20%*). |
 | **Search** (Ctrl+K, or the box at the top) | Characters, classes, items, rings, skills, chapters (their map, events and armies), each chapter's armies, songs, any line of dialogue, every page and every action (Build ROM, Test play, Check my hack, Undo…). Type a few letters, pick with ↑ ↓ and Enter. |
 | **Names that open their editor** | On a character, **Open** next to the class and each item; on an item, the characters who start with each copy and the events that give one; **Show** in Check my hack and My changes. |
 | **Back / Forward** (‹ › at the top left, or Alt+← / Alt+→) | Every character, class, item, skill, map, event, army, portrait or song you open is a step; the top bar says where you are (*Characters › Sigurd*). |
@@ -731,7 +741,7 @@ default browser). The editor runs on your PC only: nothing is sent anywhere.
 | **Earlier versions** (in My changes) | Each save keeps the files it replaces in the project's `.history` folder, a version every five minutes or so (the last 40). **Go back to this** puts the project back as it was then; how it is now is kept as a version first, so you can come back. |
 | **Advanced view** (⋯ at the top right) | Off: game IDs, event bytes, message addresses and control codes are hidden, and everything is said in words (armies by name, every event condition the game uses). On: they are shown, for hand-editing. |
 
-The **classic editor** (link on the Project page, or run
+The **classic editor** (link on Project & settings, or run
 `BuilderOfTheHolyWar.exe classic`) still has every table as rows, for the
 few things the new editor doesn't show yet (AI orders, armies, love
 growth). Adding or removing event steps is done by hand in the `.evt` files

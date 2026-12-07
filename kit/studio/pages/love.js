@@ -1,12 +1,13 @@
 // Love & children: the love table for each generation (who starts how close, how fast love grows),
 // the families (which child belongs to which parent, who stands in when they aren't born), and the
 // inheritance rules.  The page checks the result by building it into a copy of the ROM.
-import { api, h, app, toast, setField, loadTables, refreshSession } from '../app.js';
+import { api, h, app, toast, setField, loadTables, refreshSession, registerOpener } from '../app.js';
 import { openCharacter } from './characters.js';
 
 const st = { tab: 'love', gen: 0 };
 try { Object.assign(st, JSON.parse(sessionStorage.getItem('fe4studio-love') || '{}')); } catch (e) { /* none */ }
 const remember = () => { try { sessionStorage.setItem('fe4studio-love', JSON.stringify(st)); } catch (e) { /* none */ } };
+registerOpener('love', t => { if (t.tab) { st.tab = t.tab; remember(); } });
 const portraitUrl = n => `/gfx/portrait/${n}.png?s=1`;
 
 export async function lovePage(root) {

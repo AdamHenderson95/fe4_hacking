@@ -1,5 +1,6 @@
 // Builder of the Holy War 2.1: search (Ctrl+K) and the My changes panel.
-import { api, h, toast, app, openTarget, refreshSession, loadTables, rerender, ACTIONS, PAGE_LIST, setSetting } from './app.js';
+import { api, h, toast, app, openTarget, refreshSession, loadTables, rerender, ACTIONS, PAGE_LIST, setSetting, go } from './app.js';
+import { RECIPES } from './recipes.js';
 
 // ---------------------------------------------------------------- search
 let index = null;
@@ -32,6 +33,7 @@ export async function openSearch(initial = '') {
   const statics = () => [
     ...PAGE_LIST().map(([key, title]) => ({ kind: 'Page', label: title, sub: '', t: { page: key } })),
     ...Object.entries(ACTIONS).filter(([, a]) => !a.when || a.when()).map(([k, a]) => ({ kind: 'Action', label: a.label, sub: a.keys || '', t: { page: 'action', action: k } })),
+    ...(app.session?.project ? RECIPES.map(r => ({ kind: 'Goal', label: r.title, sub: r.blurb, goal: r.id, t: { page: 'start' } })) : []),
   ];
   let results = [], cur = 0, talk = [], talkFor = '';
   const draw = () => {
@@ -55,7 +57,7 @@ export async function openSearch(initial = '') {
     items.forEach((b, i) => b.setAttribute('aria-selected', String(i === cur)));
     items[cur]?.scrollIntoView({ block: 'nearest' });
   };
-  const choose = e => { close(); openTarget(e.t); };
+  const choose = e => { close(); if (e.goal) openGuide(e.goal, true); else openTarget(e.t); };
   const run = () => {
     const q = fold(input.value.trim()), words = q.split(/\s+/).filter(Boolean);
     const pool = statics().concat(index || []);
@@ -113,14 +115,15 @@ const when = t => {
 };
 
 export async function openChanges() {
-  let panel = document.querySelector('.chpanel');
+  let panel = document.querySelector('.chpanel.changes');
   if (panel) { panel.remove(); document.getElementById('btnChanges')?.setAttribute('aria-pressed', 'false'); return; }
+  closeGuide();
   document.getElementById('btnChanges')?.setAttribute('aria-pressed', 'true');
   const body = h('div', { class: 'chbody' }, h('p', { class: 'hint' }, 'Looking…'));
   const filter = h('input', { class: 'search', type: 'search', placeholder: 'Filter changes', 'aria-label': 'Filter changes' });
   const closeBtn = h('button', { class: 'icon-btn', 'aria-label': 'Close', title: 'Close (Esc)' }, '×');
   const count = h('span', { class: 'chcount' });
-  panel = h('aside', { class: 'chpanel', 'aria-label': 'My changes' },
+  panel = h('aside', { class: 'chpanel changes', 'aria-label': 'My changes' },
     h('div', { class: 'chhead' }, h('h2', {}, 'My changes ', count), closeBtn),
     h('p', { class: 'sub chsub' }, 'Everything this project changes from the game as it comes.'),
     filter, body);
@@ -211,7 +214,7 @@ export async function openChanges() {
   await load();
 }
 
-export function reloadChanges() { document.querySelector('.chpanel')?._reload?.(); }
+export function reloadChanges() { document.querySelector('.chpanel.changes')?._reload?.(); }
 
 // ---------------------------------------------------------------- the ⋯ menu
 export function openMore(btn) {
@@ -233,4 +236,81 @@ export function openMore(btn) {
   addEventListener('pointerdown', off, true);
   menu.addEventListener('keydown', e => { if (e.key === 'Escape') { menu.remove(); btn.focus(); } });
   menu.querySelector('input').focus();
+}
+
+// ---------------------------------------------------------------- guided goals (2.2)
+const GKEY = 'fe4studio-guide';
+const guideState = () => { try { return JSON.parse(localStorage.getItem(GKEY) || 'null'); } catch (e) { return null; } };
+const saveGuide = g => { try { if (g) localStorage.setItem(GKEY, JSON.stringify(g)); else localStorage.removeItem(GKEY); } catch (e) { /* no storage */ } guideButton(); };
+
+/** Show "Guide 2/5" in the top bar while a goal is under way and its panel is closed. */
+export function guideButton() {
+  const b = document.getElementById('btnGuide');
+  if (!b) return;
+  const g = guideState(), r = g && RECIPES.find(x => x.id === g.id);
+  const open = !!document.querySelector('.guidepanel');
+  b.hidden = !r || open || !app.session?.project;
+  if (r) b.textContent = `Guide ${g.done.filter(Boolean).length}/${r.steps.length}`;
+}
+
+function closeGuide() { document.querySelector('.guidepanel')?.remove(); guideButton(); }
+
+/** Highlight a button (a #selector, or the first button whose text starts with these words) once it shows. */
+export function spotlight(spot) {
+  if (!spot) return;
+  const find = () => spot.startsWith('#') ? document.querySelector(spot)
+    : [...document.querySelectorAll('button, a')].find(b => b.offsetParent && b.textContent.trim().startsWith(spot));
+  let tries = 0;
+  const look = () => {
+    const el = find();
+    if (!el) { if (++tries < 40) setTimeout(look, 150); return; }
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    el.classList.add('spot');
+    setTimeout(() => el.classList.remove('spot'), 3200);
+  };
+  look();
+}
+
+/** Open the guide for a goal (or the one under way). fresh = start it from step 1. */
+export function openGuide(id, fresh = false) {
+  let g = guideState();
+  if (id && (fresh || !g || g.id !== id)) g = { id, done: [], cur: 0 };
+  const r = g && RECIPES.find(x => x.id === g.id);
+  if (!r) return;
+  document.querySelector('.chpanel')?.remove();
+  document.getElementById('btnChanges')?.setAttribute('aria-pressed', 'false');
+  const panel = h('aside', { class: 'chpanel guidepanel', 'aria-label': 'Guide: ' + r.title });
+  panel.style.top = document.querySelector('.topbar').offsetHeight + 'px';
+  const body = h('div', { class: 'chbody' });
+  const hide = h('button', { class: 'icon-btn', 'aria-label': 'Hide the guide', title: 'Hide (the Guide button brings it back)' }, '×');
+  hide.onclick = closeGuide;
+  panel.append(h('div', { class: 'chhead' }, h('h2', {}, r.title), hide), h('p', { class: 'sub chsub' }, r.blurb), body);
+  panel.addEventListener('keydown', e => { if (e.key === 'Escape') closeGuide(); });
+  const goTo = i => {
+    g.cur = i; saveGuide(g); draw();
+    openTarget(r.steps[i].t);
+    spotlight(r.steps[i].spot);
+  };
+  function draw() {
+    body.replaceChildren(...r.steps.map((st, i) => {
+      const cb = h('input', { type: 'checkbox', 'aria-label': `Step ${i + 1} done`, checked: g.done[i] ? true : null });
+      cb.onchange = () => {
+        g.done[i] = cb.checked;
+        if (cb.checked && i === g.cur && i + 1 < r.steps.length) g.cur = i + 1;
+        saveGuide(g); draw();
+      };
+      return h('div', { class: 'gstep' + (i === g.cur ? ' cur' : '') + (g.done[i] ? ' done' : '') }, cb,
+        h('p', {}, h('span', { class: 'gnum' }, `${i + 1}.`), st.text),
+        h('button', { class: 'btn btn-line btn-sm', onclick: () => goTo(i) }, 'Go there'));
+    }));
+    const all = r.steps.every((_, i) => g.done[i]);
+    body.append(h('div', { class: 'gfoot' },
+      h('button', { class: 'linkbtn', onclick: () => { closeGuide(); go('start'); } }, 'All goals'),
+      h('button', { class: 'btn btn-sm ' + (all ? 'btn-gilt' : 'btn-line'), onclick: () => { saveGuide(null); closeGuide(); if (all) toast('Goal done'); } }, all ? 'Finish' : 'Stop this goal')));
+  }
+  saveGuide(g);
+  draw();
+  document.querySelector('.main').append(panel);
+  guideButton();
+  if (fresh) goTo(0);
 }

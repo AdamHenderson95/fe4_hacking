@@ -33,7 +33,7 @@ function png(w, h, f) {
   const token = url.split('#')[1];
   const go = async page => { where = page; await p.evaluate(h => { location.hash = h; }, token + '/' + page); await p.waitForTimeout(3500); };
   const closeCards = async () => { for (let i = 0; i < 3; i++) { await p.keyboard.press('Escape'); await p.waitForTimeout(150); } };
-  const pages = ['home', 'characters', 'skills', 'love', 'classes', 'maps', 'events', 'items', 'armies',
+  const pages = ['home', 'start', 'characters', 'skills', 'love', 'classes', 'balance', 'maps', 'events', 'items', 'armies',
     'portraits', 'sprites', 'battle', 'music', 'title', 'openings'];
   for (const pg of pages) {
     await go(pg);
@@ -138,6 +138,44 @@ function png(w, h, f) {
   if (!(await p.$('.opscene:last-of-type .opsprthumb'))) problems.push('openings: the sprite is not listed');
   await p.screenshot({ path: `${shots}/openings_scene.png` });
   fs.rmSync(tmp, { recursive: true, force: true });
+  // every goal on Start: each step's "Go there" opens its page (and its button, when it names one, shows)
+  where = 'goals';
+  await p.evaluate(t => { location.hash = t + '/start'; }, token); await p.waitForTimeout(2500);
+  const goals = await p.$$eval('.stcard', cs => cs.length);
+  for (let g = 0; g < goals; g++) {
+    await p.evaluate(t => { location.hash = t + '/start'; }, token); await p.waitForTimeout(1500);
+    const title = (await p.locator('.stcard b').nth(g).innerText()).trim();
+    await p.locator('.stcard').nth(g).click(); await p.waitForTimeout(2500);
+    const steps = await p.$$eval('.guidepanel .gstep', x => x.length);
+    for (let k = 0; k < steps; k++) {
+      where = `goal "${title}" step ${k + 1}`;
+      await p.locator('.guidepanel .gstep').nth(k).locator('button').click();
+      const wants = await p.evaluate(([g, k]) => window.__fe4recipes?.[g]?.steps[k]?.spot, [g, k]);
+      if (wants) await p.waitForSelector('.spot', { timeout: 8000 }).catch(() => problems.push(`${where}: "${wants}" wasn't found to highlight`));
+      else await p.waitForTimeout(1500);
+    }
+    await p.click('.guidepanel .gfoot .btn').catch(() => {}); await p.waitForTimeout(300);
+  }
+  await p.screenshot({ path: `${shots}/goals.png` });
+  // Balance: every table, "at level", sort, a bulk change and its undo
+  where = 'Balance';
+  await p.evaluate(t => { location.hash = t + '/balance'; }, token); await p.waitForTimeout(2500);
+  for (const tab of ['Characters', 'Bosses & NPCs', 'Enemies', 'Classes', 'Weapons & items']) {
+    where = `Balance ${tab}`;
+    await p.click(`.balance .tabs button:has-text("${tab}")`); await p.waitForTimeout(1200);
+    const n = await p.$$eval('.baltable tbody tr', x => x.length);
+    if (!n) problems.push(`${where}: no rows`);
+    await p.locator('.balsort').nth(3).click(); await p.waitForTimeout(400);
+  }
+  await p.click('.balance .tabs button:has-text("Characters")'); await p.waitForTimeout(1000);
+  await p.fill('.balat', '20'); await p.waitForTimeout(500);
+  if (!(await p.$('.baltable td.calc'))) problems.push('Balance: "Average at level" shows nothing');
+  await p.fill('.balat', ''); await p.waitForTimeout(300);
+  await p.click('.balideas button'); await p.waitForTimeout(400);
+  await p.click('.balgo'); await p.waitForTimeout(1500);
+  if (!/Changed/.test(await p.textContent('#toast'))) problems.push('Balance: the bulk change did nothing');
+  await p.screenshot({ path: `${shots}/balance_bulk.png` });
+  await p.keyboard.press('Control+z'); await p.waitForTimeout(1500);
   // search (Ctrl+K): a character, then a link to their class, Back and Forward
   where = 'search';
   await p.keyboard.press('Control+k'); await p.waitForTimeout(400);

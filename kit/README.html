@@ -9,7 +9,7 @@ th{background:#f6f6f8}
 </style></head>
 <body>
 <h1>fe4kit: FE4 hacking toolkit (Project Naga ROM)</h1>
-<p><strong>Builder of the Holy War 2.1</strong> (1.0 was the first public release; test
+<p><strong>Builder of the Holy War 2.2</strong> (1.0 was the first public release; test
 builds were numbered up to v57, and the "kit vNN" notes below refer to those).
 1.1 added right-click cards on the Maps page for placing units, reinforcements
 and events, danger zones, and testing a chapter in the PC port. 1.2 adds what
@@ -29,7 +29,12 @@ skipping them. 2.1 makes the editor easier to get around: <strong>search
 everything</strong> with Ctrl+K, names that open their own editor, Back and Forward,
 <strong>My changes</strong> (everything you changed from the game, each one undoable),
 saving by itself with earlier versions kept, and plain words in place of the
-game's codes (an <strong>Advanced view</strong> shows them again). Free software
+game's codes (an <strong>Advanced view</strong> shows them again). 2.2 opens on <strong>Start</strong>:
+"What do you want to make?", with guided goals that take you to each place in
+turn (your first hack in 10 minutes, a new character, a boss, a class, enemies,
+a map, a chapter's story…); the pages are grouped as People, World, Story and
+Art &amp; sound; and <strong>Balance</strong> puts every character, boss, enemy, class and
+weapon in sortable tables where you change many rows at once. Free software
 under the MIT license (<code>licenses/</code>).</p>
 <p>Make hacks and randomized games of Fire Emblem: Genealogy of the Holy War
 (the Project Naga translation). You need your own copy of the ROM; the tools
@@ -41,9 +46,12 @@ Windows, in app mode; if Edge isn't there it uses Chrome, or opens in your
 default browser). The editor runs on your PC only: nothing is sent anywhere.
 (Up to kit v15 the editor was called FE4 Studio and the program FE4KitEditor.exe.)</p>
 <ol>
-<li><strong>Project → Choose your ROM…</strong>, then <strong>New project…</strong> picks a folder and
-   a name; the editor reads the whole game into that project folder. Open
-   an existing project with <strong>Open a project folder…</strong> or from <strong>Recent</strong>.</li>
+<li><strong>Project &amp; settings</strong> (click the project name under the title; it is
+   the first page while no project is open): <strong>Choose your ROM…</strong>, then
+   <strong>New project…</strong> picks a folder and a name; the editor reads the whole
+   game into that project folder. Open an existing project with <strong>Open a
+   project folder…</strong> or from <strong>Recent</strong>. The build options are here too.
+   With a project open the editor starts on <strong>Start</strong> (see <em>Getting around</em>).</li>
 <li><strong>Characters</strong> shows every unit as a portrait (read from your ROM). Pick
    one to open their sheet, laid out like the game's status screen
    (<strong>+ New character</strong> adds a first-generation character, 1.2: see "Adding
@@ -449,7 +457,7 @@ default browser). The editor runs on your PC only: nothing is sent anywhere.
    away in the FE4 PC port (FE4Port.zip), without your mods and with its own
    saves. The editor finds FE4.exe when the kit sits in the port's <code>fe4kit</code>
    folder (as it comes in FE4Port.zip) or next to it; otherwise it asks once.
-   <strong>Create IPS patch</strong> is the one to give other people: name the patch, add
+   <strong>IPS patch</strong> (Create IPS patch) is the one to give other people: name the patch, add
    who made it and a description, pick where to save it. It writes
    <code>name.ips</code> plus <code>name.txt</code>, a read-me with your description, which ROM
    the patch needs (Project Naga, headerless or not, with its SHA-1 and
@@ -642,7 +650,7 @@ default browser). The editor runs on your PC only: nothing is sent anywhere.
      (<code>loop_start = 12.5</code> in seconds). To find a song's number, play in the PC
      port: its menu (F1) &gt; Audio shows the song playing now.
    - <strong>MSU-1 music for emulators</strong>: with <strong>Make an MSU-1 music version for
-     emulators</strong> ticked on the Project page, <strong>Build ROM</strong> also adds the
+     emulators</strong> ticked on Project &amp; settings, <strong>Build ROM</strong> also adds the
      MSU-1 music hooks to the ROM and writes <code>name.msu</code> and <code>name-17.pcm</code> (one
      per music file) next to it. bsnes, Snes9x and RetroArch's bsnes / Snes9x
      cores then play your music when they load that ROM; other emulators play
@@ -820,11 +828,11 @@ default browser). The editor runs on your PC only: nothing is sent anywhere.
    <code>openings/&lt;scene&gt;_l0.png</code>, <code>_l1.png</code>, <code>_s0.png</code>… The game plays them with
    a small player the build adds to your ROM.</p>
 <ol>
-<li>On the Project page, <strong>Add unit stats to the map box</strong> puts the PC port's
+<li>On Project &amp; settings, <strong>Add unit stats to the map box</strong> puts the PC port's
    MT / HIT / AS / AVO box into the ROMs and patches you build, so players
    on emulators get it too (the port can still switch it off).</li>
 </ol>
-<h3>Getting around (2.1)</h3>
+<h3>Getting around (2.1, 2.2)</h3>
 <table>
 <thead>
 <tr>
@@ -833,6 +841,14 @@ default browser). The editor runs on your PC only: nothing is sent anywhere.
 </tr>
 </thead>
 <tbody>
+<tr>
+<td><strong>Start</strong> (2.2, top of the sidebar)</td>
+<td>"What do you want to make?": goals in plain words (<em>Your first hack in 10 minutes</em>, <em>Add a character who joins later</em>, <em>Change a boss</em>, <em>Make a class stronger</em>, <em>Rebalance the game</em>, <em>Add enemies or reinforcements</em>, <em>Redraw a map</em>, <em>Rewrite a chapter's story</em>, <em>Make an opening</em>, <em>Share your hack</em> and more). Picking one opens a checklist beside the page; <strong>Go there</strong> opens the right page for each step and highlights the button to press. Hide it with ×; the <strong>Guide 2/5</strong> button in the top bar brings it back. Start also lists the last places you opened and how many changes the hack has so far. Goals are in Ctrl+K too.</td>
+</tr>
+<tr>
+<td><strong>Balance</strong> (2.2, under People)</td>
+<td>Tables of characters, bosses &amp; NPCs, enemies (generic units: level and leadership), classes (bases, growths, Move) and weapons (Mt, Hit, Wt, range, uses, price). Click a heading to sort, type to filter, edit any cell (Enter goes down a row). <strong>Average at level</strong> shows what each character can expect at a level (their stats plus their growths for each level gained, before caps or a promotion). Tick rows (or the box in the heading for every row shown), then <strong>Change</strong>: add, take away, change by % or set a value for one column or every growth at once: one undo step, kept inside the game's limits. <strong>Ideas</strong> fill in common changes (<em>every enemy +2 levels</em>, <em>prices −20%</em>).</td>
+</tr>
 <tr>
 <td><strong>Search</strong> (Ctrl+K, or the box at the top)</td>
 <td>Characters, classes, items, rings, skills, chapters (their map, events and armies), each chapter's armies, songs, any line of dialogue, every page and every action (Build ROM, Test play, Check my hack, Undo…). Type a few letters, pick with ↑ ↓ and Enter.</td>
@@ -859,7 +875,7 @@ default browser). The editor runs on your PC only: nothing is sent anywhere.
 </tr>
 </tbody>
 </table>
-<p>The <strong>classic editor</strong> (link on the Project page, or run
+<p>The <strong>classic editor</strong> (link on Project &amp; settings, or run
 <code>BuilderOfTheHolyWar.exe classic</code>) still has every table as rows, for the
 few things the new editor doesn't show yet (AI orders, armies, love
 growth). Adding or removing event steps is done by hand in the <code>.evt</code> files

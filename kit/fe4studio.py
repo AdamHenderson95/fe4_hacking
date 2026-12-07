@@ -58,7 +58,7 @@ import fe4skillanim                # noqa: E402
 from fe4project import Project, load_settings, save_settings   # noqa: E402
 
 APP = 'Builder of the Holy War'
-VERSION = '2.1'
+VERSION = '2.2'
 STATIC = os.path.join(KIT, 'studio')
 
 # ---------------------------------------------------------------- state

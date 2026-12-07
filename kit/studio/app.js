@@ -15,7 +15,9 @@ import { skillsPage } from './pages/skills.js';
 import { lovePage } from './pages/love.js';
 import { soonPage } from './pages/soon.js';
 import { musicPage } from './pages/music.js';
-import { openSearch, openChanges, reloadChanges, openMore } from './shell.js';
+import { openSearch, openChanges, reloadChanges, openMore, openGuide, guideButton } from './shell.js';
+import { startPage } from './pages/start.js';
+import { balancePage } from './pages/balance.js';
 
 const TOKEN = location.hash.slice(1).split('/')[0] || sessionStorage.getItem('fe4studio-token') || '';
 try { sessionStorage.setItem('fe4studio-token', TOKEN); } catch (e) { /* storage may be off */ }
@@ -72,7 +74,9 @@ export async function refreshSession() {
   document.getElementById('btnRedo').disabled = !s.canRedo;
   for (const id of ['btnSave', 'btnBuild', 'btnIps', 'btnPlay']) document.getElementById(id).disabled = !s.project;
   document.getElementById('btnSave').disabled = !s.dirty;
+  document.getElementById('btnSave').hidden = !!(s.autosave && s.project);   // saving by itself: the top bar says so
   document.getElementById('btnChanges').disabled = !s.project;
+  guideButton();
   document.title = (s.projectName ? s.projectName + (s.dirty ? ' (unsaved)' : '') + ' - ' : '') + 'Builder of the Holy War';
   return s;
 }
@@ -277,6 +281,7 @@ const hasProject = () => !!app.session?.project;
 export const ACTIONS = {
   save: { label: 'Save', keys: 'Ctrl+S', run: () => save().catch(e => toast(e.message, true)), when: hasProject },
   changes: { label: 'My changes', run: () => { if (!document.querySelector('.chpanel')) openChanges(); }, when: hasProject },
+  goals: { label: 'What do you want to make? (goals)', run: () => go('start'), when: hasProject },
   check: { label: 'Check my hack', run: () => checkHack(), when: hasProject },
   build: { label: 'Build ROM', run: () => build(), when: hasProject },
   ips: { label: 'Create IPS patch', run: () => ipsPatch(), when: hasProject },
@@ -291,7 +296,9 @@ export const ACTIONS = {
 
 // ---------------------------------------------------------------- pages
 const PAGES = {
-  home: { title: 'Project', make: homePage },
+  start: { title: 'Start', make: startPage, needsProject: true },
+  home: { title: 'Project & settings', make: homePage },
+  balance: { title: 'Balance', make: balancePage, needsProject: true },
   characters: { title: 'Characters', make: charactersPage, needsProject: true },
   skills: { title: 'Skills', make: skillsPage, needsProject: true },
   love: { title: 'Love & children', make: lovePage, needsProject: true },
@@ -333,6 +340,7 @@ export function here(label, t) {
   el.replaceChildren(...(label ? [h('span', { class: 'crumbsep', 'aria-hidden': 'true' }, '›'), h('span', {}, label)] : []));
   if (!t) return;
   const e = { t, label }, cur = hist[hpos];
+  if (label && Object.keys(t).length > 1) remember(e);
   if (replaying || (cur && cur.t.page === t.page && (Object.keys(cur.t).length === 1 || JSON.stringify(cur.t) === JSON.stringify(t)))) {
     if (cur && cur.t.page === t.page) hist[hpos] = e;
   } else {
@@ -342,6 +350,21 @@ export function here(label, t) {
     hpos = hist.length - 1;
   }
   navButtons();
+}
+
+// the last places opened in this project, for the Start page
+const recentKey = () => 'fe4studio-recent:' + (app.session?.project || '');
+function remember(e) {
+  try {
+    const list = JSON.parse(localStorage.getItem(recentKey()) || '[]').filter(x => JSON.stringify(x.t) !== JSON.stringify(e.t) && x.label !== e.label);
+    list.unshift({ t: e.t, label: e.label });
+    localStorage.setItem(recentKey(), JSON.stringify(list.slice(0, 8)));
+  } catch (er) { /* no storage: nothing to remember */ }
+}
+export function recentPlaces() {
+  try {
+    return JSON.parse(localStorage.getItem(recentKey()) || '[]').filter(x => PAGES[x.t?.page]).map(x => ({ ...x, title: PAGES[x.t.page].title }));
+  } catch (e) { return []; }
 }
 
 function navButtons() {
@@ -369,7 +392,7 @@ export async function rerender() { await show(); }
 
 async function show() {
   let key = (location.hash.split('/')[1] || '').replace(/[^a-z]/g, '');
-  if (!PAGES[key]) key = app.session?.project ? 'characters' : 'home';
+  if (!PAGES[key]) key = app.session?.project ? 'start' : 'home';
   if (PAGES[key].needsProject && !app.session?.project) key = 'home';
   const p = PAGES[key];
   const pageChanged = curKey !== key;
@@ -377,7 +400,7 @@ async function show() {
   document.getElementById('pageTitle').textContent = p.title;
   document.getElementById('crumbHere').replaceChildren();
   if (pageChanged && !replaying) here('', { page: key });
-  for (const a of document.querySelectorAll('#nav a')) {
+  for (const a of document.querySelectorAll('#nav a, #projectName')) {
     if (a.dataset.page === key) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
   const root = document.getElementById('page');
@@ -394,7 +417,7 @@ export function go(page) { location.hash = TOKEN + '/' + page; }
 
 // ---------------------------------------------------------------- start
 async function start() {
-  for (const a of document.querySelectorAll('#nav a')) a.href = '#' + TOKEN + '/' + a.dataset.page;
+  for (const a of document.querySelectorAll('#nav a, #projectName')) a.href = '#' + TOKEN + '/' + a.dataset.page;
   document.getElementById('btnSave').onclick = () => save().catch(e => toast(e.message, true));
   document.getElementById('btnBuild').onclick = build;
   document.getElementById('btnIps').onclick = ipsPatch;
@@ -406,6 +429,7 @@ async function start() {
   document.getElementById('btnSearch').onclick = () => openSearch();
   document.getElementById('btnChanges').onclick = () => openChanges();
   document.getElementById('btnMore').onclick = e => openMore(e.currentTarget);
+  document.getElementById('btnGuide').onclick = () => openGuide();
   document.getElementById('btnBack').onclick = () => step(-1);
   document.getElementById('btnFwd').onclick = () => step(1);
   navButtons();

@@ -1,3 +1,24 @@
+# Builder of the Holy War 2.2
+
+Start from what you want to make.
+
+### New
+- **Start** is the first page of a project: "What do you want to make?" Pick a goal (your first hack in
+  10 minutes, add a character who joins later, change a boss, make a class stronger, rebalance the game,
+  add enemies, redraw a map, rewrite a chapter's story, make an opening, share your hack…) and a checklist
+  opens beside the page. **Go there** takes you to each step and highlights the button to press. Start also
+  lists the last places you opened and how many changes your hack has.
+- **The sidebar is grouped** as People, World, Story and Art & sound. Project & settings moved under the
+  project's name; Save is hidden while the editor saves by itself.
+- **Balance** (under People): characters, bosses & NPCs, enemies, classes and weapons in sortable, filterable
+  tables. Edit any cell, see each character's **average stats at a level**, or tick rows and change them all
+  at once (add, take away, %, set), e.g. every enemy +2 levels or prices −20%. One undo step per change.
+- Goals are in Ctrl+K search too.
+
+Download **BuilderOfTheHolyWar-2.2.zip**. The PC port is still 1.1.
+
+---
+
 # Builder of the Holy War 2.1
 
 Easier to get around and harder to lose work.

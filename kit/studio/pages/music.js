@@ -8,7 +8,7 @@ const remember = () => { try { sessionStorage.setItem('fe4studio-music', JSON.st
 
 const KIND = { map: 'Map music', battle: 'Battle music', music: 'Music', sound: 'Sound effect', other: 'Other' };
 
-registerOpener('music', t => { if (t.song) { st.tab = 'songs'; st.filter = 'all'; st.flash = t.song; } remember(); });
+registerOpener('music', t => { if (t.tab) st.tab = t.tab; if (t.song) { st.tab = 'songs'; st.filter = 'all'; st.flash = t.song; } remember(); });
 
 export async function musicPage(root) {
   let M = await api('music');

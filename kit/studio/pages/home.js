@@ -1,4 +1,4 @@
-// Project page: your ROM, open / create a project, recent projects, settings.
+// Project & settings: your ROM, open / create a project, recent projects, build settings.
 import { api, h, app, toast, refreshSession, watchJob, go, loadTables } from '../app.js';
 
 export async function homePage(root) {
@@ -71,7 +71,7 @@ export async function homePage(root) {
       await api('open', { path });
       app.tables = {};
       await refreshSession();
-      go('characters');
+      go('start');
     } catch (e) { toast(e.message, true); }
   }
   async function openProject() {
@@ -84,7 +84,7 @@ export async function homePage(root) {
     const name = prompt('Name of the new project (a folder with this name is made):', 'myhack');
     if (!name) return;
     try {
-      await watchJob(await api('new', { folder: path, name }), async () => { app.tables = {}; go('characters'); });
+      await watchJob(await api('new', { folder: path, name }), async () => { app.tables = {}; go('start'); });
     } catch (e) { toast(e.message, true); }
   }
   async function choosePort() {
