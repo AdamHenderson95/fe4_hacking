@@ -1,6 +1,7 @@
 // Portraits: every face the game can show, who uses it, and replacing one with your own picture
 // (any image: it is fitted to 48x64 and reduced to the 15 colours a portrait can have).
 import { api, h, toast, refreshSession, registerOpener, here } from '../app.js';
+import { emptyHelp } from '../shell.js';
 
 const st = { sel: 0, q: '', k: Date.now().toString(36) };  // k: new for each editor run (another ROM)
 try { Object.assign(st, JSON.parse(sessionStorage.getItem('fe4studio-portraits') || '{}')); } catch (e) { /* none */ }
@@ -40,7 +41,7 @@ export async function portraitsPage(root) {
   function drawDetail() {
     detail.replaceChildren();
     const p = P.find(x => x.n === st.sel);
-    if (!p) { detail.append(h('div', { class: 'empty' }, 'Pick a portrait.')); return; }
+    if (!p) { detail.append(emptyHelp('portraits', 'Every face in the game, with who uses it. Import a picture to give anyone a new face.', 'Pick a portrait.')); return; }
     here(p.users?.[0] || `Portrait ${p.n}`, { page: 'portraits', sel: p.n });
     const big = h('img', { class: 'ptbig', src: img(p.n, 4), alt: `Portrait ${p.n}`, width: 192, height: 256 });
     const talk = h('canvas', { class: 'pttalk', width: 48, height: 64, style: 'width:96px;height:128px', 'aria-label': 'Talking preview' });

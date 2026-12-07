@@ -1,6 +1,7 @@
 // Items, shops & villages: the weapon and ring tables, every copy of each item in the campaign,
 // castle-town shops, village rewards and the arena.
 import { api, h, app, toast, setField, loadTables, refreshSession, go, registerOpener, here, link } from '../app.js';
+import { emptyHelp } from '../shell.js';
 import { openEventAt } from './events.js';
 
 const TYPES = ['Sword', 'Lance', 'Axe', 'Bow', 'Staff', 'Fire', 'Thunder', 'Wind', 'Light', 'Dark'];
@@ -122,7 +123,7 @@ export async function itemsPage(root) {
       const [table, rowS] = (st.item || '').split(':');
       const row = Number(rowS);
       const r = T[table]?.rows[row];
-      if (!r) { here('', { page: 'items', tab: 'items' }); sheetWrap.append(h('div', { class: 'empty' }, h('p', {}, 'Every weapon, staff and ring, and where each copy of it is in the campaign.'), h('p', {}, 'Choose an item on the left.'))); return; }
+      if (!r) { here('', { page: 'items', tab: 'items' }); sheetWrap.append(emptyHelp('items', 'Every weapon, staff and ring, and where each copy of it is in the campaign.', 'Choose an item on the left.')); return; }
       here(nice(r._name), { page: 'items', item: st.item });
       const ring = table === 'rings', staff = !ring && Number(r.category) === 1;
       const sheet = h('article', { class: 'sheet' });

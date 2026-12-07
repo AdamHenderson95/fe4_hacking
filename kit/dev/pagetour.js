@@ -29,7 +29,15 @@ function png(w, h, f) {
   p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) problems.push(`${where}: console: ${m.text()}`); });
   p.on('response', r => { if (r.status() >= 400) problems.push(`${where}: HTTP ${r.status()} ${r.url().replace(/^https?:\/\/[^/]+/, '')}`); });
   p.on('dialog', d => { problems.push(`${where}: browser dialog: ${d.message()}`); d.dismiss(); });
+  // the first-run tour would cover the page: walk through it once here, then mark it seen
   await p.goto(url); await p.waitForTimeout(2500);
+  where = 'first-run tour';
+  await p.evaluate(t => { location.hash = t + '/start'; }, url.split('#')[1]); await p.waitForTimeout(2500);
+  if (await p.$('.tourcard')) {
+    for (let i = 0; i < 8 && await p.$('.tourcard'); i++) { await p.click('.tourcard .btn-gilt'); await p.waitForTimeout(500); }
+    if (await p.$('.tour')) problems.push('first-run tour: did not close');
+  } else problems.push('first-run tour: did not start on a first visit');
+  await p.evaluate(() => { try { localStorage.setItem('fe4studio-toured', '1'); } catch (e) { /* none */ } });
   const token = url.split('#')[1];
   const go = async page => { where = page; await p.evaluate(h => { location.hash = h; }, token + '/' + page); await p.waitForTimeout(3500); };
   const closeCards = async () => { for (let i = 0; i < 3; i++) { await p.keyboard.press('Escape'); await p.waitForTimeout(150); } };
@@ -210,6 +218,23 @@ function png(w, h, f) {
   if (!(await p.evaluate(() => document.body.classList.contains('adv')))) problems.push('Advanced view: did not turn on');
   await p.locator('.moremenu input').nth(1).uncheck(); await p.waitForTimeout(800);
   await p.keyboard.press('Escape');
+  // problems where they are: after the automatic check, the sidebar count and the strip on the page
+  where = 'problems in place';
+  await p.waitForTimeout(9000);
+  const badges = await p.$$eval('#nav .navbadge', x => x.map(b => b.closest('a').dataset.page + ' ' + b.textContent));
+  console.log('badges:', badges.join(', ') || 'none', '| pill:', await p.isVisible('#btnFindings') ? await p.textContent('#btnFindings') : 'hidden');
+  if (badges.length) {
+    const pg = badges[0].split(' ')[0];
+    await p.click('#btnFindings'); await p.waitForTimeout(9000);          // the full list, then Show on the first
+    await p.click('.checkdlg .check-items button:has-text("Show")').catch(() => problems.push('problems in place: no Show in the list'));
+    await p.waitForTimeout(3500);
+    const strip = await p.isVisible('#pageFind');
+    if (!strip) problems.push(`problems in place: no strip on ${pg} after Show`);
+    console.log('strip on', pg, strip ? (await p.textContent('#pageFind')).slice(0, 120) : 'hidden');
+    await p.screenshot({ path: `${shots}/problems_strip.png` });
+    const sh = await p.$('#pageFind button:has-text("Show")');
+    if (sh) { await sh.click(); await p.waitForTimeout(3000); }
+  }
   // Check my hack
   where = 'Check my hack';
   await p.click('#btnCheck');

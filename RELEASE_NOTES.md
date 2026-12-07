@@ -1,3 +1,21 @@
+# Builder of the Holy War 2.3
+
+The editor tells you what's wrong where it is, and lets you play from where you are.
+
+### New
+- **Problems where they are:** Check my hack now runs by itself a few seconds after you stop editing. What it
+  finds shows as a count next to the page in the sidebar, a **⚠** button in the top bar, and a strip at the top
+  of the page (only the chapter on screen, on pages with chapters) with **Show** on each.
+- **Play from where you are:** **▶ Play this chapter** on Events (like ▶ Test this chapter on Maps) and
+  **▶ Watch it in the game** on Openings.
+- **Empty panes help:** Characters, Classes, Items, Events, Armies and Portraits show what the page is for, what
+  you opened there lately and the goals that start there, until you pick something.
+- **A look around:** five short cards the first time Start opens; **Show me around** plays them again.
+
+Download **BuilderOfTheHolyWar-2.3.zip**. The PC port is still 1.1.
+
+---
+
 # Builder of the Holy War 2.2
 
 Start from what you want to make.

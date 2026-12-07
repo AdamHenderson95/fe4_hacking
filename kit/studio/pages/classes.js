@@ -1,5 +1,6 @@
 // Classes: bases, growths, weapon ranks, movement and class skills.
 import { h, app, toast, setField, loadTables, registerOpener, here } from '../app.js';
+import { emptyHelp } from '../shell.js';
 
 const STATS = [['hp', 'HP'], ['str', 'Strength'], ['mag', 'Magic'], ['skl', 'Skill'], ['spd', 'Speed'], ['def', 'Defense'], ['res', 'Resistance']];
 const WEAPONS = [['sword', 'Sword'], ['lance', 'Lance'], ['axe', 'Axe'], ['bow', 'Bow'], ['staff', 'Staff'], ['fire', 'Fire'], ['thunder', 'Thunder'], ['wind', 'Wind'], ['light', 'Light'], ['dark', 'Dark']];
@@ -48,7 +49,7 @@ export async function classesPage(root) {
     sheetWrap.replaceChildren();
     if (sel === null) {
       here('', { page: 'classes' });
-      sheetWrap.append(h('div', { class: 'empty' }, h('p', {}, 'A unit\'s stats are its class bases plus its own. Growths add up the same way.'), h('p', {}, 'Choose a class on the left.')));
+      sheetWrap.append(emptyHelp('classes', 'A unit\'s stats are its class bases plus its own. Growths add up the same way.', 'Choose a class on the left, or compare them all on Balance.'));
       return;
     }
     const c = T.classes.rows[sel], row = sel;

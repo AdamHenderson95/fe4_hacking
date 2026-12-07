@@ -1,6 +1,7 @@
 // Armies & AI: which armies a chapter sets up, who is in them, the castles they hold, the units
 // they field and the AI programs those units follow (in words, with fields).
 import { api, h, app, toast, setField, loadTables, refreshSession, go, registerOpener, here } from '../app.js';
+import { emptyHelp } from '../shell.js';
 import { setMapChapter } from './maps.js';
 
 const st = { ch: 0, sel: null };
@@ -94,7 +95,7 @@ export async function armiesPage(root) {
   function drawSheet() {
     sheetWrap.replaceChildren();
     const a = A.armies.find(x => x.slot === st.sel);
-    if (!a) { here(A.title, { page: 'armies', ch: st.ch }); sheetWrap.append(h('div', { class: 'empty' }, 'Pick an army on the left.')); return; }
+    if (!a) { here(A.title, { page: 'armies', ch: st.ch }); sheetWrap.append(emptyHelp('armies', 'Each army in this chapter: who is in it, which castles it holds and how its units fight.', 'Pick an army on the left.')); return; }
     here(`${A.title.split(':')[0]} › ${a.name}`, { page: 'armies', ch: st.ch, slot: a.slot });
     const sheet = h('article', { class: 'sheet arsheet' });
     sheet.append(h('div', { class: 'arhead' }, h('h2', {}, a.name),

@@ -1,5 +1,5 @@
 // Builder of the Holy War 2.1: search (Ctrl+K) and the My changes panel.
-import { api, h, toast, app, openTarget, refreshSession, loadTables, rerender, ACTIONS, PAGE_LIST, setSetting, go } from './app.js';
+import { api, h, toast, app, openTarget, refreshSession, loadTables, rerender, ACTIONS, PAGE_LIST, setSetting, go, currentPlace, recentPlaces } from './app.js';
 import { RECIPES } from './recipes.js';
 
 // ---------------------------------------------------------------- search
@@ -314,3 +314,123 @@ export function openGuide(id, fresh = false) {
   guideButton();
   if (fresh) goTo(0);
 }
+
+// ---------------------------------------------------------------- problems where they are (2.3)
+// Check my hack runs by itself a few seconds after you stop editing; what it finds shows as a count on
+// the sidebar, a button in the top bar, and a strip on the page it concerns (this chapter only, where the
+// page has chapters).
+let findings = [], checkedFor = null, checkTimer = null, checking = false;
+const hidden = new Set();          // pages whose strip was closed this session
+
+export function scheduleCheck(s) {
+  if (!s?.project) { findings = []; drawFindings(); return; }
+  const key = `${s.project}:${s.changes}`;
+  if (key === checkedFor || checking) return;
+  clearTimeout(checkTimer);
+  checkTimer = setTimeout(async () => {
+    if (checking) return;
+    checking = true;
+    try {
+      const r = await api('check');
+      findings = r.findings.filter(f => f.level !== 'info');
+      checkedFor = key;
+    } catch (e) { /* no ROM yet, or a build running: try again after the next change */ }
+    checking = false;
+    drawFindings();
+    if (app.session && `${app.session.project}:${app.session.changes}` !== checkedFor) scheduleCheck(app.session);
+  }, checkedFor === null ? 2500 : 6000);
+}
+
+const findingPage = f => f.link?.page || null;
+
+export function drawFindings() {
+  const per = {};
+  for (const f of findings) { const p = findingPage(f); if (p) per[p] = (per[p] || 0) + 1; }
+  for (const a of document.querySelectorAll('#nav a')) {
+    a.querySelector('.navbadge')?.remove();
+    const n = per[a.dataset.page];
+    if (n) a.append(h('span', { class: 'navbadge', title: `${n} thing${n === 1 ? '' : 's'} to look at` }, String(n)));
+  }
+  const pill = document.getElementById('btnFindings');
+  if (pill) {
+    const errs = findings.filter(f => f.level === 'error').length;
+    pill.hidden = !findings.length;
+    pill.textContent = `⚠ ${findings.length}`;
+    pill.className = 'btn btn-sm findpill' + (errs ? ' err' : '');
+    pill.title = `Check my hack found ${findings.length} thing${findings.length === 1 ? '' : 's'} to look at`;
+  }
+  const strip = document.getElementById('pageFind');
+  if (!strip) return;
+  const here = currentPlace();
+  const page = here?.page;
+  let mine = findings.filter(f => findingPage(f) === page);
+  if (here && here.ch !== undefined && here.ch !== null) mine = mine.filter(f => f.link.ch === undefined || f.link.ch === here.ch);
+  strip.hidden = !mine.length || hidden.has(page);
+  if (strip.hidden) { strip.replaceChildren(); return; }
+  const show = f => h('button', { class: 'btn btn-line btn-sm', onclick: () => openTarget(f.link.page === 'maps'
+    ? { page: 'maps', ch: f.link.ch, cell: f.link.x !== undefined ? { x: f.link.x, y: f.link.y, row: f.link.row } : null } : f.link) }, 'Show');
+  const items = mine.slice(0, 3).map(f => h('li', { class: 'pf-' + f.level }, h('span', {}, h('b', {}, f.area + ': '), f.text), show(f)));
+  strip.replaceChildren(
+    h('ul', {}, items),
+    h('div', { class: 'pfside' },
+      mine.length > 3 ? h('button', { class: 'linkbtn', onclick: () => ACTIONS.check.run() }, `All ${mine.length}`) : null,
+      h('button', { class: 'icon-btn', 'aria-label': 'Hide these for now', title: 'Hide these for now', onclick: () => { hidden.add(page); drawFindings(); } }, '×')));
+}
+
+// ---------------------------------------------------------------- empty panes that help (2.3)
+/** What to show where a page has nothing chosen yet: a line about the page, goals that start here and
+ * what you opened here last. */
+export function emptyHelp(page, ...lines) {
+  const goals = RECIPES.filter(r => r.id !== 'first' && r.steps[0]?.t?.page === page);
+  const recent = recentPlaces().filter(e => e.t.page === page).slice(0, 5);
+  return h('div', { class: 'empty emptyhelp' },
+    lines.map(l => h('p', {}, l)),
+    recent.length ? h('div', { class: 'ehsec' }, h('h4', {}, 'Opened lately'),
+      h('div', { class: 'ehlinks' }, recent.map(e => h('button', { class: 'btn btn-line btn-sm', onclick: () => openTarget(e.t) }, e.label)))) : null,
+    goals.length ? h('div', { class: 'ehsec' }, h('h4', {}, 'Goals that start here'),
+      h('div', { class: 'ehlinks' }, goals.map(r => h('button', { class: 'btn btn-line btn-sm', onclick: () => openGuide(r.id, true) }, r.title)))) : null);
+}
+
+// ---------------------------------------------------------------- a first look around (2.3)
+const TOUR = [
+  ['#nav', 'The pages, grouped by what they change: People, World, Story, and Art & sound. Start is the page of goals.'],
+  ['.stgoals', 'Not sure where to begin? Pick a goal and a checklist takes you to each place in turn.'],
+  ['#btnSearch', 'Find anything: a character, an item, a chapter, a line of dialogue, or an action like Test play. Ctrl+K from anywhere.'],
+  ['#btnChanges', 'Everything you changed from the game, each with Show and Undo, and earlier versions. Your work saves by itself.'],
+  ['#btnPlay', 'Play your hack in the PC port. Maps also has ▶ Test this chapter, which starts a new game in the chapter you are on.'],
+];
+
+export function startTour() {
+  document.querySelector('.tour')?.remove();
+  let i = 0;
+  const ring = h('div', { class: 'tourring' });
+  const card = h('div', { class: 'tourcard', role: 'dialog', 'aria-label': 'A look around' });
+  const layer = h('div', { class: 'tour' }, ring, card);
+  const end = () => { layer.remove(); removeEventListener('resize', place); try { localStorage.setItem('fe4studio-toured', '1'); } catch (e) { /* none */ } };
+  function place() {
+    const [sel, text] = TOUR[i];
+    const el = document.querySelector(sel);
+    if (!el) { if (++i < TOUR.length) place(); else end(); return; }
+    el.scrollIntoView({ block: 'nearest' });
+    const r = el.getBoundingClientRect();
+    Object.assign(ring.style, { left: `${r.left - 6}px`, top: `${r.top - 6}px`, width: `${r.width + 12}px`, height: `${Math.min(r.height, innerHeight - 40) + 12}px` });
+    const next = h('button', { class: 'btn btn-gilt btn-sm' }, i === TOUR.length - 1 ? 'Done' : 'Next');
+    next.onclick = () => { if (++i < TOUR.length) place(); else end(); };
+    card.replaceChildren(h('p', {}, text), h('div', { class: 'tourbtns' },
+      h('span', { class: 'note' }, `${i + 1} of ${TOUR.length}`), h('button', { class: 'linkbtn', onclick: end }, 'Skip'), next));
+    const cw = 320, ch = card.offsetHeight || 140;
+    let x = r.right + 16, y = r.top;
+    if (x + cw > innerWidth - 10) { x = Math.max(10, r.left - cw - 16); }
+    if (x < 10 || (r.width > innerWidth / 2)) { x = Math.min(innerWidth - cw - 10, Math.max(10, r.left)); y = r.bottom + 14; }
+    if (y + ch > innerHeight - 10) y = Math.max(10, r.top - ch - 14);
+    Object.assign(card.style, { left: `${x}px`, top: `${y}px` });
+    next.focus();
+  }
+  layer.addEventListener('keydown', e => { if (e.key === 'Escape') end(); });
+  document.body.append(layer);
+  addEventListener('resize', place);
+  place();
+  place();         // again, now the card knows its height
+}
+
+export function tourDone() { try { return !!localStorage.getItem('fe4studio-toured'); } catch (e) { return true; } }

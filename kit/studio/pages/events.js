@@ -1,6 +1,7 @@
 // Events & dialogue: each chapter's script as "when … then …" cards, and conversations as speech
 // bubbles with portraits, measured with the game's own glyph widths.
-import { api, h, app, toast, refreshSession, loadTables, go, registerOpener, here, link } from '../app.js';
+import { api, h, app, toast, refreshSession, loadTables, go, registerOpener, here, link, watchJob } from '../app.js';
+import { emptyHelp } from '../shell.js';
 import { setMapChapter } from './maps.js';
 import { pickArea, areaPreview, forgetMaps } from './mappick.js';
 
@@ -53,11 +54,13 @@ export async function eventsPage(root) {
   const filters = h('div', { class: 'evfilters', role: 'group', 'aria-label': 'Show' });
   const list = h('div', { class: 'evlist' });
   const newBtn = h('button', { class: 'btn btn-gilt', title: 'Add a talk, turn, village, area, battle or death event to this chapter', onclick: () => newEventDialog() }, '+ New event');
+  const playBtn = h('button', { class: 'btn btn-line evplay', title: 'Build the game and open the PC port with New Game going straight to this chapter',
+    onclick: async () => { try { await watchJob(await api('testchapter', { ch: st.ch }), null, true); } catch (e) { toast(e.message, true); } } }, '▶ Play this chapter');
   const tlBtn = h('button', { class: 'btn btn-line evtl-btn', title: 'The whole chapter in order: opening, turns, what happens when, and how it ends', 'aria-pressed': String(st.view === 'timeline'),
     onclick: () => { st.view = st.view === 'timeline' ? 'event' : 'timeline'; tlBtn.setAttribute('aria-pressed', String(st.view === 'timeline')); drawDetail(); } }, 'Chapter timeline');
   const detail = h('div', { class: 'evdetail' });
   root.append(h('div', { class: 'evedit' },
-    h('div', { class: 'evside' }, h('div', { class: 'evside-tools' }, h('div', { class: 'evside-row' }, chapterSel, newBtn), tlBtn, search, filters), list),
+    h('div', { class: 'evside' }, h('div', { class: 'evside-tools' }, h('div', { class: 'evside-row' }, chapterSel, newBtn), h('div', { class: 'evside-row' }, tlBtn, playBtn), search, filters), list),
     detail));
 
   chapterSel.onchange = () => { st.ch = Number(chapterSel.value); st.sel = null; st.q = ''; search.value = ''; load(); };
@@ -306,7 +309,7 @@ export async function eventsPage(root) {
     detail.replaceChildren();
     const g = groups.find(x => x.id === st.sel);
     here(g ? `${chShort} › ${groupTitle(g)}` : chShort, g ? { page: 'events', ch: st.ch, sel: g.id } : { page: 'events', ch: st.ch });
-    if (!g) { detail.append(h('div', { class: 'empty' }, 'Pick an event on the left.')); return; }
+    if (!g) { detail.append(emptyHelp('events', 'Each chapter\'s events say when something happens and what happens then.', 'Pick an event on the left, or open the Chapter timeline to see the whole chapter in order.')); return; }
     const card = h('article', { class: 'evcard' });
     card.append(h('div', { class: 'evhead' }, h('span', { class: `evicon big k-${g.kind}`, 'aria-hidden': 'true' }, ICON[g.kind] || '•'),
       h('h2', {}, groupTitle(g)),

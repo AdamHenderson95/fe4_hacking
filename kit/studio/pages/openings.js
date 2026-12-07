@@ -1,6 +1,6 @@
 // Openings (editor 2.0): what plays before the title screen and when a new game starts — the game's own,
 // nothing, or scenes made here (pictures, a layer in front, captions, sprites, music, camera moves).
-import { api, h, toast, refreshSession } from '../app.js';
+import { api, h, toast, refreshSession, ACTIONS } from '../app.js';
 import { renderCaption } from './title.js';
 
 const SIZES = [['256x256', 'Screen (256 × 256)'], ['512x256', 'Wide (512 × 256): pan sideways'], ['256x512', 'Tall (256 × 512): pan up or down']];
@@ -25,7 +25,9 @@ export async function openingsPage(root) {
   const body = h('div', { class: 'opbody' });
   root.append(h('div', { class: 'oppage' },
     h('p', { class: 'hint oplead' }, 'Make your own opening, or skip it. Each scene is a picture (and an optional layer in front of it), captions, moving sprites and music. Press Start in the game to skip to the end.'),
-    tabs, body));
+    h('div', { class: 'optabrow' }, tabs,
+      h('button', { class: 'btn btn-line btn-sm', title: 'Build the game and open it in the PC port: the opening plays after the Nintendo logo; choose New Game for the other one',
+        onclick: async () => { await saving; ACTIONS.play.run(); } }, '▶ Watch it in the game')), body));
 
   let saving = Promise.resolve();
   async function store(msg) {

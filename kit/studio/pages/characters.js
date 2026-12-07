@@ -1,5 +1,6 @@
 // Characters: a roster of portraits and a status-screen style sheet for the selected unit.
 import { api, h, app, toast, setField, loadTables, go, refreshSession, registerOpener, openTarget, here, link } from '../app.js';
+import { emptyHelp } from '../shell.js';
 import { showPortrait } from './portraits.js';
 
 const GROUPS = [
@@ -160,7 +161,7 @@ export async function charactersPage(root) {
     sheetWrap.replaceChildren();
     if (!r) {
       here(GROUPS.find(g => g.key === table)?.label || '', { page: 'characters', group: table });
-      sheetWrap.append(h('div', { class: 'empty' }, h('p', {}, GROUPS.find(g => g.key === table).hint), h('p', {}, 'Choose a unit on the left.')));
+      sheetWrap.append(emptyHelp('characters', GROUPS.find(g => g.key === table).hint, 'Choose a unit on the left, or search with Ctrl+K.'));
       return;
     }
     here(unitName(table, r), { page: 'characters', group: table, row: state.row });

@@ -58,7 +58,7 @@ import fe4skillanim                # noqa: E402
 from fe4project import Project, load_settings, save_settings   # noqa: E402
 
 APP = 'Builder of the Holy War'
-VERSION = '2.2'
+VERSION = '2.3'
 STATIC = os.path.join(KIT, 'studio')
 
 # ---------------------------------------------------------------- state
@@ -1090,6 +1090,7 @@ def api_session(b, q):
             'projectName': os.path.basename(os.path.normpath(p.path)) if p else None,
             'rom': rp, 'romIsNaga': rom_ok, 'recent': [r for r in settings.get('recent', []) if os.path.isdir(r)],
             'dirty': bool(p and p.dirty()), 'canUndo': bool(p and p.undo_stack), 'canRedo': bool(p and p.redo_stack),
+            'changes': getattr(p, 'changes', 0) if p else 0,
             'port': port_exe(), 'hoverStats': bool(settings.get('hover_stats', False)), 'msu': bool(settings.get('msu', False)),
             'advanced': bool(settings.get('advanced', False)), 'autosave': bool(settings.get('autosave', True)),
             'job': job_json()}

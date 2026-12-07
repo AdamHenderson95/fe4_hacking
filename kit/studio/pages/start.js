@@ -1,7 +1,7 @@
 // Start (2.2): "What do you want to make?" Guided goals, where you left off, and the hack so far.
 import { api, h, app, go, openTarget, recentPlaces, ACTIONS } from '../app.js';
 import { RECIPES, RECIPE_GROUPS } from '../recipes.js';
-import { openGuide, openChanges } from '../shell.js';
+import { openGuide, openChanges, startTour, tourDone } from '../shell.js';
 
 export async function startPage(root) {
   const page = h('div', { class: 'start' });
@@ -34,7 +34,7 @@ export async function startPage(root) {
     h('div', { class: 'sthead' },
       h('h2', {}, 'What do you want to make?'),
       h('p', { class: 'lead' }, 'Pick a goal. A checklist opens beside the page and takes you to each place in turn. ',
-        'Or search for anything with ', h('kbd', {}, 'Ctrl K'), '.')),
+        'Or search for anything with ', h('kbd', {}, 'Ctrl K'), '. ', h('button', { class: 'linkbtn', onclick: () => startTour() }, 'Show me around'))),
     h('div', { class: 'stbody' }, goals, aside));
 
   // the hack so far: the number of changes, once the original game is ready to compare with
@@ -57,6 +57,7 @@ export async function startPage(root) {
     } catch (e) { so.replaceChildren(); }
   }
   sofar();
+  if (!tourDone()) setTimeout(() => { if (document.body.contains(page)) startTour(); }, 700);   // the first time only
   return { refresh: sofar };
 }
 

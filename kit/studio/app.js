@@ -15,7 +15,7 @@ import { skillsPage } from './pages/skills.js';
 import { lovePage } from './pages/love.js';
 import { soonPage } from './pages/soon.js';
 import { musicPage } from './pages/music.js';
-import { openSearch, openChanges, reloadChanges, openMore, openGuide, guideButton } from './shell.js';
+import { openSearch, openChanges, reloadChanges, openMore, openGuide, guideButton, scheduleCheck, drawFindings, startTour } from './shell.js';
 import { startPage } from './pages/start.js';
 import { balancePage } from './pages/balance.js';
 
@@ -77,6 +77,7 @@ export async function refreshSession() {
   document.getElementById('btnSave').hidden = !!(s.autosave && s.project);   // saving by itself: the top bar says so
   document.getElementById('btnChanges').disabled = !s.project;
   guideButton();
+  scheduleCheck(s);
   document.title = (s.projectName ? s.projectName + (s.dirty ? ' (unsaved)' : '') + ' - ' : '') + 'Builder of the Holy War';
   return s;
 }
@@ -282,6 +283,7 @@ export const ACTIONS = {
   save: { label: 'Save', keys: 'Ctrl+S', run: () => save().catch(e => toast(e.message, true)), when: hasProject },
   changes: { label: 'My changes', run: () => { if (!document.querySelector('.chpanel')) openChanges(); }, when: hasProject },
   goals: { label: 'What do you want to make? (goals)', run: () => go('start'), when: hasProject },
+  tour: { label: 'Show me around the editor', run: () => { go('start'); setTimeout(startTour, 900); }, when: hasProject },
   check: { label: 'Check my hack', run: () => checkHack(), when: hasProject },
   build: { label: 'Build ROM', run: () => build(), when: hasProject },
   ips: { label: 'Create IPS patch', run: () => ipsPatch(), when: hasProject },
@@ -340,6 +342,7 @@ export function here(label, t) {
   el.replaceChildren(...(label ? [h('span', { class: 'crumbsep', 'aria-hidden': 'true' }, '›'), h('span', {}, label)] : []));
   if (!t) return;
   const e = { t, label }, cur = hist[hpos];
+  queueMicrotask(drawFindings);
   if (label && Object.keys(t).length > 1) remember(e);
   if (replaying || (cur && cur.t.page === t.page && (Object.keys(cur.t).length === 1 || JSON.stringify(cur.t) === JSON.stringify(t)))) {
     if (cur && cur.t.page === t.page) hist[hpos] = e;
@@ -351,6 +354,9 @@ export function here(label, t) {
   }
   navButtons();
 }
+
+/** Where the page now shows (its target), for things that depend on the chapter on screen. */
+export function currentPlace() { return hist[hpos]?.t || (curKey ? { page: curKey } : null); }
 
 // the last places opened in this project, for the Start page
 const recentKey = () => 'fe4studio-recent:' + (app.session?.project || '');
@@ -411,6 +417,7 @@ async function show() {
     root.append(h('div', { class: 'empty' }, e.message));
   }
   replaying = false;
+  drawFindings();
 }
 
 export function go(page) { location.hash = TOKEN + '/' + page; }
@@ -430,6 +437,7 @@ async function start() {
   document.getElementById('btnChanges').onclick = () => openChanges();
   document.getElementById('btnMore').onclick = e => openMore(e.currentTarget);
   document.getElementById('btnGuide').onclick = () => openGuide();
+  document.getElementById('btnFindings').onclick = () => checkHack();
   document.getElementById('btnBack').onclick = () => step(-1);
   document.getElementById('btnFwd').onclick = () => step(1);
   navButtons();

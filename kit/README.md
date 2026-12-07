@@ -1,6 +1,6 @@
 # fe4kit: FE4 hacking toolkit (Project Naga ROM)
 
-**Builder of the Holy War 2.2** (1.0 was the first public release; test
+**Builder of the Holy War 2.3** (1.0 was the first public release; test
 builds were numbered up to v57, and the "kit vNN" notes below refer to those).
 1.1 added right-click cards on the Maps page for placing units, reinforcements
 and events, danger zones, and testing a chapter in the PC port. 1.2 adds what
@@ -25,7 +25,11 @@ game's codes (an **Advanced view** shows them again). 2.2 opens on **Start**:
 turn (your first hack in 10 minutes, a new character, a boss, a class, enemies,
 a map, a chapter's story…); the pages are grouped as People, World, Story and
 Art & sound; and **Balance** puts every character, boss, enemy, class and
-weapon in sortable tables where you change many rows at once. Free software
+weapon in sortable tables where you change many rows at once. 2.3 looks the
+hack over by itself as you work and shows what it finds where it is (a count
+on the sidebar, a strip on the page), adds ▶ Play this chapter on Events and
+▶ Watch it in the game on Openings, fills empty panes with goals and the last
+things you opened, and shows new users around once. Free software
 under the MIT license (`licenses/`).
 
 Make hacks and randomized games of Fire Emblem: Genealogy of the Holy War
@@ -733,6 +737,10 @@ default browser). The editor runs on your PC only: nothing is sent anywhere.
 | | |
 |---|---|
 | **Start** (2.2, top of the sidebar) | "What do you want to make?": goals in plain words (*Your first hack in 10 minutes*, *Add a character who joins later*, *Change a boss*, *Make a class stronger*, *Rebalance the game*, *Add enemies or reinforcements*, *Redraw a map*, *Rewrite a chapter's story*, *Make an opening*, *Share your hack* and more). Picking one opens a checklist beside the page; **Go there** opens the right page for each step and highlights the button to press. Hide it with ×; the **Guide 2/5** button in the top bar brings it back. Start also lists the last places you opened and how many changes the hack has so far. Goals are in Ctrl+K too. |
+| **Problems where they are** (2.3) | About six seconds after you stop editing, the editor runs Check my hack by itself. What it finds shows as a red count next to the page in the sidebar, a **⚠ n** button in the top bar (it opens the full list), and a strip along the top of the page with **Show** buttons. On pages with chapters (Maps, Events, Armies) the strip lists only the chapter on screen. × hides it until the editor is opened again. |
+| **Play from where you are** (2.3) | **▶ Test this chapter** on Maps and **▶ Play this chapter** on Events build the game and start a new game straight in the chapter on screen; **▶ Watch it in the game** on Openings opens the PC port, where the opening plays after the Nintendo logo. |
+| **Empty panes** (2.3) | Where a page has nothing chosen yet (Characters, Classes, Items, Events, Armies, Portraits), it shows what the page is for, what you opened there lately and the goals that start there. |
+| **A look around** (2.3) | The first time Start opens, five short cards point out the sidebar, the goals, search, My changes and Test play. **Show me around** on Start (or in Ctrl+K) plays them again. |
 | **Balance** (2.2, under People) | Tables of characters, bosses & NPCs, enemies (generic units: level and leadership), classes (bases, growths, Move) and weapons (Mt, Hit, Wt, range, uses, price). Click a heading to sort, type to filter, edit any cell (Enter goes down a row). **Average at level** shows what each character can expect at a level (their stats plus their growths for each level gained, before caps or a promotion). Tick rows (or the box in the heading for every row shown), then **Change**: add, take away, change by % or set a value for one column or every growth at once: one undo step, kept inside the game's limits. **Ideas** fill in common changes (*every enemy +2 levels*, *prices −20%*). |
 | **Search** (Ctrl+K, or the box at the top) | Characters, classes, items, rings, skills, chapters (their map, events and armies), each chapter's armies, songs, any line of dialogue, every page and every action (Build ROM, Test play, Check my hack, Undo…). Type a few letters, pick with ↑ ↓ and Enter. |
 | **Names that open their editor** | On a character, **Open** next to the class and each item; on an item, the characters who start with each copy and the events that give one; **Show** in Check my hack and My changes. |
