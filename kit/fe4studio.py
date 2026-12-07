@@ -58,7 +58,7 @@ import fe4skillanim                # noqa: E402
 from fe4project import Project, load_settings, save_settings   # noqa: E402
 
 APP = 'Builder of the Holy War'
-VERSION = '2.3.1'
+VERSION = '2.4'
 STATIC = os.path.join(KIT, 'studio')
 
 # ---------------------------------------------------------------- state
@@ -127,6 +127,9 @@ def open_project(d):
         else:                                                        # kits before v46 / v47
             fe4mapfx.upgrade_colours(rom, d, L.item_names(rom))
         fe4music.upgrade(rom, d, fe4music.CHAPTER_NAMES, lambda i: fe4locations.castle_name(rom, i))   # kits before v50
+        if not os.path.exists(os.path.join(d, 'new_classes.csv')):   # editors before 2.4: no new classes
+            import fe4newclass
+            fe4newclass.export(os.path.join(d, 'new_classes.csv'))
         if not os.path.exists(os.path.join(d, 'map_battle.csv')):   # kits before v43
             import fe4mapbattle
             fe4mapbattle.export(rom, os.path.join(d, 'map_battle.csv'), L.class_names(rom)[:72])
@@ -205,7 +208,7 @@ def port_exe():
 
 # ---------------------------------------------------------------- data for the pages
 TABLES = {'units_playable', 'units_children', 'units_npc', 'units_generic', 'classes', 'items', 'rings',
-          'item_instances', 'skills', 'names', 'lovers', 'gen2_rules', 'deploy', 'locations', 'arena', 'armies', 'talks', 'map_sprites', 'map_terrain', 'battle_anims', 'spells', 'skill_anims', 'map_battle', 'map_spells', 'map_palettes', 'map_colour_words', 'map_spell_block', 'music', 'music_bosses'}
+          'item_instances', 'skills', 'names', 'lovers', 'gen2_rules', 'deploy', 'locations', 'arena', 'armies', 'talks', 'map_sprites', 'map_terrain', 'battle_anims', 'spells', 'skill_anims', 'map_battle', 'map_spells', 'map_palettes', 'map_colour_words', 'map_spell_block', 'music', 'music_bosses', 'new_classes'}
 
 
 def unit_portrait(table, row):
@@ -2142,6 +2145,18 @@ def _figure_labels(rom):
     return labels
 
 
+def _new_class_like():
+    """{new class: the game class it copies} from the project's new_classes.csv"""
+    t = need_project().table('new_classes')
+    out = {}
+    for r in t.rows if t else []:
+        try:
+            out[int(r['class'])] = int(r['like'])
+        except (KeyError, ValueError):
+            pass
+    return out
+
+
 def api_mapbattle(b, q):
     p = need_project()
     rom = rom_data()
@@ -2151,11 +2166,13 @@ def api_mapbattle(b, q):
     if t is None:
         raise KeyError('This project has no map_battle.csv; reopen it with this version to add one.')
     game = fe4mapbattle.class_figures(rom, 72)
+    like = _new_class_like()
+    game += [game[like.get(c, 0)] for c in range(72, 80)]
     names = [r.get('_name', '') for r in p.table('classes').rows] if p.table('classes') else []
     classes = []
     for i, r in enumerate(t.rows):
         c = int(r['class'])
-        if c >= 72:
+        if c >= 72 and c not in like:
             continue
         classes.append({'row': i, 'c': c, 'name': (names[c] if c < len(names) and names[c] else r.get('_class_name', '')),
                         'figure': int(r['figure'], 16), 'women': int(r['women'], 16),
@@ -2182,7 +2199,7 @@ def api_mapbattleset(b, q):
         raise ValueError('There is no such class.')
     row = dict(t.rows[idx])
     if b.get('reset'):
-        m, w = fe4mapbattle.class_figures(rom_data(), 72)[c]
+        m, w = fe4mapbattle.class_figures(rom_data(), 72)[c if c < 72 else _new_class_like().get(c, 0)]
         row['figure'], row['women'] = '%02X' % m, '%02X' % w
     for key in ('figure', 'women'):
         if key in b:
@@ -2721,7 +2738,7 @@ def _battle_preview(title, change, extra=(), loop_extra=0, timing=None):
         import fe4skillanim
         copier, r = L.load_rom(rom)
         far = L.FreeSpace()
-        fe4battle.apply(r, p.path)
+        fe4battle.apply(r, p.path, fe4battle.assign_table(r)[1])   # new classes' rows need a full build
         fe4spellfx.apply_all(r, p.path, far)
         fe4skillanim.apply(r, p.path, fe4spellfx.spell_count(r))
         fe4battle.apply_custom(r, lambda rel: fe4hack._read_file(p.path, rel), far)
@@ -7056,6 +7073,87 @@ def api_arrival(b, q):
     return {'ok': True, 'when': words, 'lists': ops.get('_lists', [])}
 
 
+def api_newclass(b, q):
+    """Add a new class (72-79) as one undo step.  It starts as a copy of one of the game's classes ("like"):
+    its stats, ranks and skills (classes.csv), its map sprite (map_sprites.csv), map battle figure
+    (map_battle.csv) and battle looks (battle_anims.csv); its kind and AI values come with it when the ROM is
+    built (new_classes.csv).  {name, like} or delete the newest one: {delete: class}."""
+    import fe4names
+    import fe4newclass
+    p = need_project()
+    rom = rom_data()
+    if rom is None:
+        raise ValueError('Choose your FE4 ROM on the Project page first.')
+    if p.table(fe4newclass.FILE[:-4]) is None:
+        fe4newclass.export(os.path.join(p.path, fe4newclass.FILE))
+    nc, ct, names = p.table('new_classes'), p.table('classes'), p.table('names')
+    game = fe4newclass.class_count(rom)
+    if 'delete' in b:
+        c = int(b['delete'])
+        have = [int(r['class']) for r in nc.rows if (r.get('class') or '').strip()]
+        if c not in have:
+            raise ValueError('Only classes you added can be deleted.')
+        if c != max(have):
+            raise ValueError('Delete the newest added class first (new classes are numbered without gaps).')
+        users = [r.get('_name') or ('unit ' + r.get('index', '')) for tn in ('units_playable', 'units_children', 'units_npc', 'units_generic')
+                 for r in (p.table(tn).rows if p.table(tn) else []) if r.get('class') == str(c)]
+        if users:
+            raise ValueError(f'{", ".join(users[:4])}{" and others" if len(users) > 4 else ""} use this class; '
+                             'give them another class first.')
+        ops = []
+        for tn, key in (('battle_anims', 'class'), ('map_sprites', 'class'), ('map_battle', 'class'), ('classes', 'index'),
+                        ('new_classes', 'class')):
+            t = p.table(tn)
+            for k in reversed(range(len(t.rows) if t else 0)):
+                if t.rows[k].get(key) == str(c):
+                    ops.append(('rows', tn, k, [dict(t.rows[k])], []))
+        for k in reversed(range(len(names.rows))):
+            if names.rows[k]['kind'] == 'class' and names.rows[k]['id'] == str(c):
+                ops.append(('rows', 'names', k, [dict(names.rows[k])], []))
+        p.edit(ops)
+        return {'ok': True}
+    name = str(b.get('name', '')).strip()
+    if not name:
+        raise ValueError('Give the class a name.')
+    try:
+        _, w = fe4names.render(name)
+    except ValueError as e:
+        raise ValueError(str(e))
+    if w > fe4names.KINDS['class'][2]:
+        raise ValueError(f'"{name}" is too wide for a class name ({w} tiles; {fe4names.KINDS["class"][2]} fit).')
+    like = int(b.get('like', -1))
+    if not 0 <= like < game:
+        raise ValueError('Choose which of the game\'s classes the new one starts as a copy of.')
+    c = len(ct.rows)
+    if c >= fe4newclass.MAX_CLASSES:
+        raise ValueError(f'The game has room for {fe4newclass.MAX_CLASSES - game} new classes '
+                         f'({game}-{fe4newclass.MAX_CLASSES - 1}), and they are all used.')
+    base = next(r for r in ct.rows if r['index'] == str(like))
+    row = dict(base)
+    row.update({'index': str(c), '_name': name})
+    ops = [('rows', 'new_classes', len(nc.rows), [], [{'class': str(c), 'like': str(like)}]),
+           ('rows', 'classes', len(ct.rows), [], [row]),
+           ('rows', 'names', len(names.rows), [], [{**{k: '' for k in names.fields}, 'kind': 'class', 'id': str(c), 'name': name}])]
+    t = p.table('map_sprites')
+    if t is not None:
+        ops.append(('rows', 'map_sprites', len(t.rows), [], [{**r, 'class': str(c), '_class_name': name}
+                                                           for r in t.rows if r.get('class') == str(like)]))
+    t = p.table('map_battle')
+    if t is not None:
+        ops.append(('rows', 'map_battle', len(t.rows), [], [{**r, 'class': str(c), '_class_name': name}
+                                                          for r in t.rows if r.get('class') == str(like)]))
+    t = p.table('battle_anims')
+    if t is not None:
+        nxt = max([int(r['row']) for r in t.rows] + [-1]) + 1
+        rows = [{**r, 'class': str(c), '_class': name} for r in t.rows if r.get('class') == str(like)
+                and int(r['row']) < fe4newclass.battle_table(rom)[1]]
+        for k, r in enumerate(rows):
+            r['row'] = str(nxt + k)
+        ops.append(('rows', 'battle_anims', len(t.rows), [], rows))
+    p.edit(ops)
+    return {'ok': True, 'row': c, 'class': c}
+
+
 def api_newchar(b, q):
     """Add a new first-generation character as one undo step: a units_playable row (a copy of the character
     whose place it takes: the game keeps 24 character places, and every one is used) and its name.
@@ -7146,7 +7244,7 @@ def api_newchar(b, q):
 API = {('GET', 'session'): api_session, ('GET', 'changes'): api_changes, ('POST', 'changesundo'): api_changes_undo,
        ('POST', 'restore'): api_restore, ('GET', 'searchindex'): api_searchindex, ('POST', 'ping'): api_ping, ('GET', 'table'): api_table,
        ('POST', 'tables'): api_tables, ('POST', 'set'): api_set, ('POST', 'undo'): api_undo,
-       ('GET', 'chaptitle'): api_chaptitle, ('POST', 'sites'): api_sites, ('POST', 'newchar'): api_newchar, ('POST', 'newarmy'): api_newarmy, ('POST', 'arrival'): api_arrival, ('GET', 'opening'): api_opening, ('POST', 'opening'): api_opening, ('POST', 'chaptitle'): api_chaptitle_set, ('GET', 'captions'): api_captions, ('GET', 'storypics'): api_storypics, ('GET', 'openings'): api_openings, ('POST', 'openings'): api_openings, ('POST', 'openingpic'): api_openingpic, ('POST', 'storypics'): api_storypics, ('POST', 'captions'): api_captions,
+       ('GET', 'chaptitle'): api_chaptitle, ('POST', 'sites'): api_sites, ('POST', 'newchar'): api_newchar, ('POST', 'newclass'): api_newclass, ('POST', 'newarmy'): api_newarmy, ('POST', 'arrival'): api_arrival, ('GET', 'opening'): api_opening, ('POST', 'opening'): api_opening, ('POST', 'chaptitle'): api_chaptitle_set, ('GET', 'captions'): api_captions, ('GET', 'storypics'): api_storypics, ('GET', 'openings'): api_openings, ('POST', 'openings'): api_openings, ('POST', 'openingpic'): api_openingpic, ('POST', 'storypics'): api_storypics, ('POST', 'captions'): api_captions,
        ('POST', 'redo'): api_redo, ('POST', 'save'): api_save, ('POST', 'open'): api_open,
        ('POST', 'rom'): api_set_rom, ('POST', 'new'): api_new_project, ('GET', 'job'): api_job,
        ('POST', 'build'): api_build, ('GET', 'battleanims'): api_battleanims, ('GET', 'battleinfo'): api_battleinfo,

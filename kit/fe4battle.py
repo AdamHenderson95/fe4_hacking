@@ -36,10 +36,17 @@ def _w(rom, a):
     return rom[f] | rom[f + 1] << 8
 
 
+def assign_table(rom):
+    """(address, rows) of the class/weapon look table where the game reads it now (new classes move it)."""
+    import fe4newclass
+    return fe4newclass.battle_table(rom)
+
+
 def assignments(rom):
     out = []
-    for i in range(ASSIGN_N):
-        f = snes_to_file(ASSIGN + 8 * i)
+    base, count = assign_table(rom)
+    for i in range(count):
+        f = snes_to_file(base + 8 * i)
         e = rom[f:f + 8]
         out.append({'row': i, 'class': e[0], 'weapon': e[1], 'character': e[2], 'gender': e[3],
                     'anim': e[4], 'gfx': e[5], 'palette': e[6], 'extra': e[7]})
@@ -229,8 +236,9 @@ def read_rows(path):
     return list(csv.DictReader(open(path, newline='', encoding='utf-8')))
 
 
-def apply(rom, proj):
-    """Write battle_anims.csv back into the table at $97:88C9 (same 206 rows, in place)."""
+def apply(rom, proj, upto=None):
+    """Write battle_anims.csv back into the table at $97:88C9 (same rows, in place).  New classes add rows
+    (fe4newclass, from the same file); upto = the rows before those, which are the only ones written here."""
     import os
     path = os.path.join(proj, 'battle_anims.csv')
     if not os.path.exists(path):
@@ -240,10 +248,13 @@ def apply(rom, proj):
                        if os.path.exists(os.path.join(proj, *rel.split('/'))) else None)
     extra = {'anim': {int(x['anim']) for x in looks}, 'body': {int(x['body']) for x in looks}}
     n = 0
+    base, count = assign_table(rom)
     for line, r in enumerate(read_rows(path), 2):
         i = int(r['row'])
-        if not 0 <= i < ASSIGN_N:
-            raise SystemExit(f'battle_anims.csv line {line}: row {i} is outside 0-{ASSIGN_N - 1}')
+        if upto is not None and i >= upto:
+            continue
+        if not 0 <= i < count:
+            raise SystemExit(f'battle_anims.csv line {line}: row {i} is outside 0-{count - 1}')
         vals = []
         for k in ('class', 'weapon', 'character', 'gender', 'anim', 'body', 'upper', 'palette'):
             v = int(r[k])
@@ -251,7 +262,7 @@ def apply(rom, proj):
             if not (0 <= v <= hi or v in extra.get(k, ())):
                 raise SystemExit(f'battle_anims.csv line {line}: {k} {v} is outside 0-{hi}')
             vals.append(v)
-        f = snes_to_file(ASSIGN + 8 * i)
+        f = snes_to_file(base + 8 * i)
         if bytes(rom[f:f + 8]) != bytes(vals):
             rom[f:f + 8] = bytes(vals)
             n += 1

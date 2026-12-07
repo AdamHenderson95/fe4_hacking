@@ -37,6 +37,7 @@ EXCEPTIONS = 0x9E85DF
 RECORDS = 0x9EB50D
 REC_SIZE = 0x31
 FIGURES = 0x5E
+GAME_CLASSES = 72
 DIRS = ('left', 'up-left', 'up', 'up-right', 'right', 'down-right', 'down', 'down-left')
 SHEET_TILES = 256
 SHEET_W, SHEET_H = 128, 128             # 16 tiles across, the way they sit in video memory
@@ -199,13 +200,15 @@ def build_pick(rom, table, region):
     return at
 
 
-def apply(rom, proj, far, n_classes):
-    """map_battle.csv (installs the hook only when it differs from the game) and mapbattle/*.png."""
+def apply(rom, proj, far, n_classes, like=None):
+    """map_battle.csv (installs the hook only when it differs from the game) and mapbattle/*.png.
+    like: {new class: template} - a new class shows its template's figures unless map_battle.csv says."""
     n = 0
-    rows = read(proj)
-    if rows:
-        game = class_figures(rom, n_classes)
-        table = [rows.get(c, game[c]) for c in range(n_classes)]
+    rows = read(proj) or {}
+    like = like or {}
+    if rows or n_classes > GAME_CLASSES:
+        game = class_figures(rom, min(n_classes, GAME_CLASSES))
+        table = [rows.get(c, game[c] if c < GAME_CLASSES else game[like.get(c, 0)]) for c in range(n_classes)]
         if table != game:
             import fe4skillfx as FX
             build_pick(rom, table, FX.region_for(rom))

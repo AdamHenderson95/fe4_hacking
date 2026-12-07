@@ -9,7 +9,7 @@ th{background:#f6f6f8}
 </style></head>
 <body>
 <h1>fe4kit: FE4 hacking toolkit (Project Naga ROM)</h1>
-<p><strong>Builder of the Holy War 2.3.1</strong> (1.0 was the first public release; test
+<p><strong>Builder of the Holy War 2.4</strong> (1.0 was the first public release; test
 builds were numbered up to v57, and the "kit vNN" notes below refer to those).
 1.1 added right-click cards on the Maps page for placing units, reinforcements
 and events, danger zones, and testing a chapter in the PC port. 1.2 adds what
@@ -38,7 +38,9 @@ weapon in sortable tables where you change many rows at once. 2.3 looks the
 hack over by itself as you work and shows what it finds where it is (a count
 on the sidebar, a strip on the page), adds ▶ Play this chapter on Events and
 ▶ Watch it in the game on Openings, fills empty panes with goals and the last
-things you opened, and shows new users around once. Free software
+things you opened, and shows new users around once. 2.4 adds <strong>new classes</strong>
+(up to 8, each starting as a copy of one of the game's) and shows what every
+enemy's stats will be, worked out the way the game does it. Free software
 under the MIT license (<code>licenses/</code>).</p>
 <p>Make hacks and randomized games of Fire Emblem: Genealogy of the Holy War
 (the Project Naga translation). You need your own copy of the ROM; the tools
@@ -90,7 +92,9 @@ default browser). The editor runs on your PC only: nothing is sent anywhere.
 <li><strong>Inheritance rules</strong>: children's gold and the highest stat they can
      inherit.</li>
 <li><strong>Classes</strong>: bases, growths, weapon ranks, movement, flying and class
-   skills, with the units that use each class.</li>
+   skills, with the units that use each class, and what a generic soldier of
+   the class has at any level. <strong>+ New class</strong> adds a class (2.4, see Adding
+   new things).</li>
 <li><strong>Skills</strong>: FE4's own skills and new ones, with a line at the top that
    says whether the skills build (checked after every change).</li>
 <li>FE4's skills: who has them (units, classes, the items that give them)
@@ -871,7 +875,7 @@ default browser). The editor runs on your PC only: nothing is sent anywhere.
 </tr>
 <tr>
 <td><strong>Balance</strong> (2.2, under People)</td>
-<td>Tables of characters, bosses &amp; NPCs, enemies (generic units: level and leadership), classes (bases, growths, Move) and weapons (Mt, Hit, Wt, range, uses, price). Click a heading to sort, type to filter, edit any cell (Enter goes down a row). <strong>Average at level</strong> shows what each character can expect at a level (their stats plus their growths for each level gained, before caps or a promotion). Tick rows (or the box in the heading for every row shown), then <strong>Change</strong>: add, take away, change by % or set a value for one column or every growth at once: one undo step, kept inside the game's limits. <strong>Ideas</strong> fill in common changes (<em>every enemy +2 levels</em>, <em>prices −20%</em>).</td>
+<td>Tables of characters, bosses &amp; NPCs, enemies (generic units: level, leadership and, from 2.4, the stats the game gives them), classes (bases, growths, Move) and weapons (Mt, Hit, Wt, range, uses, price). Click a heading to sort, type to filter, edit any cell (Enter goes down a row). <strong>Average at level</strong> shows what each character can expect at a level (their stats plus their growths for each level gained, before caps or a promotion). Tick rows (or the box in the heading for every row shown), then <strong>Change</strong>: add, take away, change by % or set a value for one column or every growth at once: one undo step, kept inside the game's limits. <strong>Ideas</strong> fill in common changes (<em>every enemy +2 levels</em>, <em>prices −20%</em>).</td>
 </tr>
 <tr>
 <td><strong>Search</strong> (Ctrl+K, or the box at the top)</td>
@@ -2212,6 +2216,29 @@ Prologue" also swaps them into Sigurd's army and the Prologue's opening group.
 Verified: a new Cavalier in Arden's place started in Sigurd's army and played
 two turns. Like new children, the name can be blank in unit lists that have
 no room left for drawn names.</p>
+<p><strong>New classes (2.4).</strong> The game has 72 classes; a hack can add 8 more
+(72-79). <strong>+ New class</strong> on the Classes page asks for a name and a class to
+start from, and the new class gets a copy of that class's everything: stats,
+growths, weapon ranks and skills (a row in <code>classes.csv</code>), map sprite (rows in
+<code>map_sprites.csv</code>), map battle figure (<code>map_battle.csv</code>), battle looks (rows
+past the game's 206 in <code>battle_anims.csv</code>), and how the game treats it (mounted,
+flying, armored, magic) and how the computer plays it. Change any of it
+afterwards on the usual pages; give units the class on Characters, Maps or
+Balance. In the project, <code>new_classes.csv</code> lists each new class and the class it
+started from (<code>class,like</code>); the name is a <code>class</code> row in <code>names.csv</code>. When the
+ROM is built the game's class directory, kind and AI tables, sprite list
+directory and battle-look table move to free space with the new entries added
+(ROM_MAP.md, "Everything the game looks up by class number"). The limit of 8 is
+the game's name list: the places after class 79 hold other names. Only the
+newest added class can be deleted, and only once no unit uses it. Verified in
+the emulator: the Prologue's axe fighters in a new class (a Barbarian with Str
+base 15) look the same and have Str 15. Promotions are per character, so a new
+class is promoted into by giving a character it on Characters.</p>
+<p><strong>Enemy stats (2.4).</strong> Generic soldiers have no stats of their own: the game
+gives each one its class's base plus the class growth × its level ÷ 100,
+rounded down, for HP, Str, Mag, Skl, Spd, Def and Res (no cap, no Luck; a
+Power, Magic, Skill or Speed ring adds 5, and holy blood adds its bonus). Balance
+(Enemies), the Classes page and the unit card on Maps show these numbers.</p>
 <p><strong>New armies (1.2).</strong> Rows in <code>armies.csv</code> past army 71 are new armies: <code>name</code>
 (a castle name), <code>unk1</code>/<code>unk2</code> (copy them from an army on the same side) and
 <code>orders_like</code> (an existing army whose AI programs it uses; they are shared,

@@ -1,6 +1,6 @@
 # fe4kit: FE4 hacking toolkit (Project Naga ROM)
 
-**Builder of the Holy War 2.3.1** (1.0 was the first public release; test
+**Builder of the Holy War 2.4** (1.0 was the first public release; test
 builds were numbered up to v57, and the "kit vNN" notes below refer to those).
 1.1 added right-click cards on the Maps page for placing units, reinforcements
 and events, danger zones, and testing a chapter in the PC port. 1.2 adds what
@@ -29,7 +29,9 @@ weapon in sortable tables where you change many rows at once. 2.3 looks the
 hack over by itself as you work and shows what it finds where it is (a count
 on the sidebar, a strip on the page), adds ▶ Play this chapter on Events and
 ▶ Watch it in the game on Openings, fills empty panes with goals and the last
-things you opened, and shows new users around once. Free software
+things you opened, and shows new users around once. 2.4 adds **new classes**
+(up to 8, each starting as a copy of one of the game's) and shows what every
+enemy's stats will be, worked out the way the game does it. Free software
 under the MIT license (`licenses/`).
 
 Make hacks and randomized games of Fire Emblem: Genealogy of the Holy War
@@ -84,7 +86,9 @@ default browser). The editor runs on your PC only: nothing is sent anywhere.
    - **Inheritance rules**: children's gold and the highest stat they can
      inherit.
 4. **Classes**: bases, growths, weapon ranks, movement, flying and class
-   skills, with the units that use each class.
+   skills, with the units that use each class, and what a generic soldier of
+   the class has at any level. **+ New class** adds a class (2.4, see Adding
+   new things).
 5. **Skills**: FE4's own skills and new ones, with a line at the top that
    says whether the skills build (checked after every change).
    - FE4's skills: who has them (units, classes, the items that give them)
@@ -742,7 +746,7 @@ default browser). The editor runs on your PC only: nothing is sent anywhere.
 | **Play from where you are** (2.3) | **▶ Test this chapter** on Maps and **▶ Play this chapter** on Events build the game and start a new game straight in the chapter on screen; **▶ Watch it in the game** on Openings opens the PC port, where the opening plays after the Nintendo logo. |
 | **Empty panes** (2.3) | Where a page has nothing chosen yet (Characters, Classes, Items, Events, Armies, Portraits), it shows what the page is for, what you opened there lately and the goals that start there. |
 | **A look around** (2.3) | The first time Start opens, five short cards point out the sidebar, the goals, search, My changes and Test play. **Show me around** on Start (or in Ctrl+K) plays them again. |
-| **Balance** (2.2, under People) | Tables of characters, bosses & NPCs, enemies (generic units: level and leadership), classes (bases, growths, Move) and weapons (Mt, Hit, Wt, range, uses, price). Click a heading to sort, type to filter, edit any cell (Enter goes down a row). **Average at level** shows what each character can expect at a level (their stats plus their growths for each level gained, before caps or a promotion). Tick rows (or the box in the heading for every row shown), then **Change**: add, take away, change by % or set a value for one column or every growth at once: one undo step, kept inside the game's limits. **Ideas** fill in common changes (*every enemy +2 levels*, *prices −20%*). |
+| **Balance** (2.2, under People) | Tables of characters, bosses & NPCs, enemies (generic units: level, leadership and, from 2.4, the stats the game gives them), classes (bases, growths, Move) and weapons (Mt, Hit, Wt, range, uses, price). Click a heading to sort, type to filter, edit any cell (Enter goes down a row). **Average at level** shows what each character can expect at a level (their stats plus their growths for each level gained, before caps or a promotion). Tick rows (or the box in the heading for every row shown), then **Change**: add, take away, change by % or set a value for one column or every growth at once: one undo step, kept inside the game's limits. **Ideas** fill in common changes (*every enemy +2 levels*, *prices −20%*). |
 | **Search** (Ctrl+K, or the box at the top) | Characters, classes, items, rings, skills, chapters (their map, events and armies), each chapter's armies, songs, any line of dialogue, every page and every action (Build ROM, Test play, Check my hack, Undo…). Type a few letters, pick with ↑ ↓ and Enter. |
 | **Names that open their editor** | On a character, **Open** next to the class and each item; on an item, the characters who start with each copy and the events that give one; **Show** in Check my hack and My changes. |
 | **Back / Forward** (‹ › at the top left, or Alt+← / Alt+→) | Every character, class, item, skill, map, event, army, portrait or song you open is a step; the top bar says where you are (*Characters › Sigurd*). |
@@ -1436,6 +1440,31 @@ Prologue" also swaps them into Sigurd's army and the Prologue's opening group.
 Verified: a new Cavalier in Arden's place started in Sigurd's army and played
 two turns. Like new children, the name can be blank in unit lists that have
 no room left for drawn names.
+
+**New classes (2.4).** The game has 72 classes; a hack can add 8 more
+(72-79). **+ New class** on the Classes page asks for a name and a class to
+start from, and the new class gets a copy of that class's everything: stats,
+growths, weapon ranks and skills (a row in `classes.csv`), map sprite (rows in
+`map_sprites.csv`), map battle figure (`map_battle.csv`), battle looks (rows
+past the game's 206 in `battle_anims.csv`), and how the game treats it (mounted,
+flying, armored, magic) and how the computer plays it. Change any of it
+afterwards on the usual pages; give units the class on Characters, Maps or
+Balance. In the project, `new_classes.csv` lists each new class and the class it
+started from (`class,like`); the name is a `class` row in `names.csv`. When the
+ROM is built the game's class directory, kind and AI tables, sprite list
+directory and battle-look table move to free space with the new entries added
+(ROM_MAP.md, "Everything the game looks up by class number"). The limit of 8 is
+the game's name list: the places after class 79 hold other names. Only the
+newest added class can be deleted, and only once no unit uses it. Verified in
+the emulator: the Prologue's axe fighters in a new class (a Barbarian with Str
+base 15) look the same and have Str 15. Promotions are per character, so a new
+class is promoted into by giving a character it on Characters.
+
+**Enemy stats (2.4).** Generic soldiers have no stats of their own: the game
+gives each one its class's base plus the class growth × its level ÷ 100,
+rounded down, for HP, Str, Mag, Skl, Spd, Def and Res (no cap, no Luck; a
+Power, Magic, Skill or Speed ring adds 5, and holy blood adds its bonus). Balance
+(Enemies), the Classes page and the unit card on Maps show these numbers.
 
 **New armies (1.2).** Rows in `armies.csv` past army 71 are new armies: `name`
 (a castle name), `unk1`/`unk2` (copy them from an army on the same side) and

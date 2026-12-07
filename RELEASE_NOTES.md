@@ -1,3 +1,24 @@
+# Builder of the Holy War 2.4 and PC port 1.1.1
+
+New classes, and enemy stats you can see.
+
+### New
+- **New classes:** **+ New class** on the Classes page adds a class (up to 8, numbers 72-79). It starts as a
+  copy of one of the game's classes, with its stats, growths, weapon ranks, skills, map sprite, battle looks and
+  the way the game treats it (mounted, flying, armored, how the computer plays it). Give it its own name and
+  change anything afterwards.
+- **Enemy stats:** generic soldiers' stats come from their class and level (the class base plus the growth ×
+  the level ÷ 100). Balance > Enemies now shows HP, Str, Mag, Skl, Spd, Def and Res for every enemy, the Classes
+  page shows what a soldier of the class has at any level, and the unit card on Maps shows them too.
+
+### PC port 1.1.1
+- Select's growth rates on the status screen read the class the way the game does, so soldiers in a class a
+  hack added show the right growths.
+
+Download **BuilderOfTheHolyWar-2.4.zip** and **FE4Port-1.1.1.zip** (it carries the same editor in `fe4kit`).
+
+---
+
 # Builder of the Holy War 2.3.1
 
 - **Units a problem points at are outlined in red on Maps** (the problem is in their tooltip too).

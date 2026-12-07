@@ -184,6 +184,23 @@ function png(w, h, f) {
   if (!/Changed/.test(await p.textContent('#toast'))) problems.push('Balance: the bulk change did nothing');
   await p.screenshot({ path: `${shots}/balance_bulk.png` });
   await p.keyboard.press('Control+z'); await p.waitForTimeout(1500);
+  // a new class: add a copy of Barbarian, rename it on its sheet, then delete it
+  where = 'New class';
+  await p.evaluate(t => { location.hash = t + '/classes'; }, token); await p.waitForTimeout(2500);
+  await p.click('.roster-tools button:has-text("New class")'); await p.waitForTimeout(500);
+  await p.fill('.modal.clsnew input', 'Raider');
+  await p.selectOption('.modal.clsnew select', '38');
+  await p.screenshot({ path: `${shots}/newclass_dialog.png` });
+  await p.click('.modal.clsnew .btn-gilt'); await p.waitForTimeout(2500);
+  if ((await p.textContent('.sheet h2').catch(() => '')) !== 'Raider') problems.push('New class: the new class did not open');
+  if (!/copy of Barbarian/.test(await p.textContent('.sheet').catch(() => ''))) problems.push('New class: no "copy of Barbarian" note');
+  if (!/HP \d+ · Str \d+/.test(await p.textContent('.clsgen').catch(() => ''))) problems.push('New class: no generic soldier line');
+  const nm = p.locator('.sheet input[aria-label="Name in the game"]');
+  await nm.fill('Reaver'); await nm.press('Enter'); await p.waitForTimeout(1500);
+  if (!(await p.$('.roster .list button:has-text("Reaver")'))) problems.push('New class: the rename did not reach the list');
+  await p.screenshot({ path: `${shots}/newclass.png` });
+  await p.click('.sheet button:has-text("Delete")'); await p.waitForTimeout(2500);
+  if (await p.$('.roster .list button:has-text("Reaver")')) problems.push('New class: Delete left it in the list');
   // search (Ctrl+K): a character, then a link to their class, Back and Forward
   where = 'search';
   await p.keyboard.press('Control+k'); await p.waitForTimeout(400);

@@ -1143,3 +1143,8 @@ textarea.fe4box.bad { border-color: #E1606F; }
 .hint.folded:not(.open) > .hintfull { display: none; }
 .hint.folded.open > .hintshort { display: none; }
 .hintmore { border: 0; background: none; padding: 0; color: var(--verdigris); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+
+.clsgenrow { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 12px; font-size: 14px; }
+.clsgenrow label { display: inline-flex; align-items: center; white-space: nowrap; }
+.clsgenrow .in.clsgenlv { width: 64px; flex: none; display: inline-block; margin: 0 4px; }
+.clsgen { font-weight: 600; }

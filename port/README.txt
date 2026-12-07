@@ -1,6 +1,8 @@
-Fire Emblem: Genealogy of the Holy War - PC port (fe4port) 1.1
-===============================================================
+Fire Emblem: Genealogy of the Holy War - PC port (fe4port) 1.1.1
+=================================================================
 
+Version 1.1.1: growth rates read classes the way the game does, so soldiers
+in a class added with Builder of the Holy War 2.4 show the right growths.
 Version 1.1: Select on a unit's status screen shows its growth rates (see
 "Growth rates" below). 1.0 was the first public release (test builds were
 numbered up to 0.15). 1.0.1 fixed widescreen: units in the extra area of the map (both

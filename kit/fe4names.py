@@ -174,6 +174,8 @@ def slot_empty(rom, slot):
 
 def rows_for(rom):
     for kind, (first, count, _) in KINDS.items():
+        if kind == 'class':                  # new classes (fe4newclass) have name slots too
+            count = L.class_count(rom)
         for i in range(count):
             slot = first + i
             # empty character slots (570-575 in FE4) can be named for new units
@@ -266,7 +268,7 @@ def apply(rom, path, far=None, space=None):
             rom[b:b + 12] = (bytes([w]) + p.to_bytes(3, 'little') + bytes([8]) + p2.to_bytes(3, 'little') +
                              bytes([w]) + p3.to_bytes(3, 'little'))
             rom[b + 12:b + 16] = encode_name(name, 4).ljust(4, b'\0')
-        if kind == 'class' and _class_raw(i) is not None:
+        if kind == 'class' and i < L.CLASS_COUNT and _class_raw(i) is not None:
             t = L.CLASS_NAMES + 16 * _class_raw(i)
             rom[t:t + 16] = (encode_name(name, 15) + b'\x01').ljust(16, b'\0')
         if kind == 'item' and _item_raw(i) is not None:

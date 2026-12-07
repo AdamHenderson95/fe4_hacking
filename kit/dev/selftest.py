@@ -150,6 +150,20 @@ def edits(rom, work):
         expect.append(('class 3 move 6', lambda d: _csv(d, 'classes.csv')[3][col] == '6'))
     check('edit: class move', e_class)
 
+    # a new class: a copy of Barbarian, stronger, given to the Prologue's axe fighters
+    def e_newclass():
+        S.api_newclass({'name': 'Raider', 'like': 38}, {})
+        r = next(i for i, x in enumerate(p.table('classes').rows) if x['index'] == '72')
+        S.api_set({'table': 'classes', 'row': r, 'field': 'base_str', 'value': '15'}, {})
+        g = next(i for i, x in enumerate(p.table('units_generic').rows) if x['index'] == '69')
+        S.api_set({'table': 'units_generic', 'row': g, 'field': 'class', 'value': '72'}, {})
+        expect.append(('new class 72 Raider, Str base 15', lambda d: [(x['_name'], x['base_str']) for x in _csv(d, 'classes.csv')
+                                                                    if x['index'] == '72'] == [('Raider', '15')]))
+        expect.append(('unit 69 in class 72', lambda d: [x['class'] for x in _csv(d, 'units_generic.csv') if x['index'] == '69'] == ['72']))
+        expect.append(('class 72 named Raider', lambda d: any(x['kind'] == 'class' and x['id'] == '72' and x['name'] == 'Raider'
+                                                          for x in _csv(d, 'names.csv'))))
+    check('edit: a new class', e_newclass)
+
     # map unit: add a new enemy
     def e_mapunit():
         r = S.api_mapunit({'op': 'add', 'ch': 0, 'x': 50, 'y': 12, 'list': 0, 'slot': 1, 'orders': 1,
@@ -362,6 +376,25 @@ def edits(rom, work):
         assert rom2[fo(0x91D89D)] == 0x22, 'the chronology is not skipped'
         assert rom2[fo(PL.MAIN_STUB)] == 0x22, 'no main-loop hook'
     check('kept: the custom openings in the built ROM', openings_kept)
+
+    def newclass_kept():
+        import fe4newclass as NC
+        from cpu65816 import CPU
+        from dis65816 import snes_to_file
+        rom2 = open(out, 'rb').read()
+        assert NC.class_count(rom2) == 73, NC.class_count(rom2)
+        c = CPU(rom2)                                    # the game's own class lookup ($87:A49D -> $057A)
+        c.P, c.A, c.DB = 0x04, 72, 0x87
+        c.call(0x87A49D, long=True)
+        rec = 0x830000 | c.r16(0x057A)
+        assert rom2[snes_to_file(rec) + 2] == 15, 'class 72 Str base'
+        base, rows = NC.battle_table(rom2)
+        looks = [rom2[snes_to_file(base) + 8 * k:snes_to_file(base) + 8 * k + 8] for k in range(rows)]
+        assert [x[1:] for x in looks if x[0] == 72] == [x[1:] for x in looks if x[0] == 38], 'battle looks'
+        assert rom2[snes_to_file(NC.kind_table(rom2)) + 72] == rom2[snes_to_file(NC.kind_table(rom2)) + 38]
+        import fe4names
+        assert fe4names.current_name(rom2, 576 + 72) == 'Raider'
+    check('kept: the new class in the built ROM (the game\'s lookup, battle looks, kind, name)', newclass_kept)
 
     def rebuild_same():
         out2 = os.path.join(work, 'edit2.smc')

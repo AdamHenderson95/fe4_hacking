@@ -175,15 +175,20 @@ def rows_from_png(sid, data, pal):
 
 # ---------------------------------------------------------------- class lists
 def class_count(rom):
-    """Classes with a sprite list: until the word offsets stop pointing just past the table."""
-    fo = _fo(CLASS_TABLE)
-    first = rom[fo] | rom[fo + 1] << 8
-    return first // 2
+    """Classes with a sprite list: every class (72, or more when a project added classes)."""
+    import fe4newclass
+    return fe4newclass.class_count(rom)
+
+
+def class_dir(rom):
+    """Where the game reads the word per class now (it moves when a project adds classes)."""
+    import fe4newclass
+    return _fo(fe4newclass.sprite_dir(rom))
 
 
 def class_list(rom, c):
     """[(character, gender, sprite)], the last with gender 0xFF (the default)."""
-    fo = _fo(CLASS_TABLE)
+    fo = class_dir(rom)
     off = rom[fo + 2 * c] | rom[fo + 2 * c + 1] << 8
     x = _fo(0x830000 | ((CLASS_TABLE & 0xFFFF) + off) & 0xFFFF)
     out = []
@@ -251,7 +256,7 @@ def apply(rom, proj, space=None):
                 if not 0x838000 <= a <= 0x83FFFF:
                     raise SystemExit('no room for sprite lists in bank $83')
                 off = ((a & 0xFFFF) - (CLASS_TABLE & 0xFFFF)) & 0xFFFF
-                fo = _fo(CLASS_TABLE) + 2 * c
+                fo = class_dir(rom) + 2 * c
                 rom[fo:fo + 2] = off.to_bytes(2, 'little')
             rom[x:x + len(data)] = data
             n += 1

@@ -182,6 +182,20 @@ Stats, growths and blood are inherited from the parents at runtime.
 Stats come from class bases plus class growths × level. Verified: making unit
 69 a Lv 15 Swordmaster with item 2 spawned a Silver-sword Swordmaster.
 
+**How a class-based unit's stats are worked out (2.4, V).** Nothing is stored: every stat getter
+(table below) checks the handle's type and, for type 3, calls a per-stat routine (`$84:FB98` HP,
+`$84:FBC0` Str, `$84:FBE8` Mag, `$84:FC10` Skl, `$84:FC38` Spd, `$84:FC60` Def, `$84:FC88` Res) that
+loads the class growth (`$84:A78D`…) into `$4C` and the class base (`$87:A4F9` HP, `$87:A511` Str …
+`$87:A589` Res; class record via `$057A`, from `$84:A084`) into `$4E`, then `$84:FB61`:
+`stat = base + floor(growth × level / 100)` (multiply `$80:A096`: `$4C`×`$4E` → `$50`/`$52`; divide
+`$80:A17E`: `$50`/`$52` → `$50`; level = record + 7). The named-unit path caps at 30 (HP at 80); the
+type-3 path branches past the cap, so generic stats are **not capped**. The getter then adds the
+holy-blood bonus (`$84:A6B6`, none for generics) and +5 when the unit's item bits (`$84:97BA`) have
+`$80` (Power ring, Str), `$40` (Magic ring), `$20` (Skill ring) or `$10` (Speed ring). Luck has no
+type-3 path: `$84:9DE8` returns `$FFFF` for them. Verified by running the game's own getters (kit
+`cpu65816`) on every class-based unit in the Prologue's WRAM: all match the formula except one Lv 20
+Warrior carrying two Skill rings (+5 Skl).
+
 Item loading (`$84:F0E9`) dispatches on type: types 0/1 look up pre-created
 instances, while types 2/3 create a fresh item of the given type.
 
@@ -289,6 +303,37 @@ The directory holds 58 word offsets from `0x1C000`. Each list is a run of
 
 The class name table skips class 10 (female Paladin), so names for class IDs
 ≥ 11 come from slot ID−1. Arden's class 37 is Armored Sword.
+
+### Everything the game looks up by class number, and new classes 72–79 (editor 2.4, V)
+
+- **Records** (`$87:A49D` → record address in `$057A`): `ASL; ADC $838006; TAX; LDA $838000,X;
+  ADC $838006; ADC #$8000`. Word `$83:8006` (0x0F35) places a directory of 72 words at `$83:8F35`;
+  each word is the record's distance from the directory, so the records (`$83:8FC5`) need only be
+  in bank `$83`. A longer directory anywhere in bank `$83`, with `$83:8006` rewritten, adds classes;
+  the kit puts the new records right after it, so the class count is where the first record after the
+  directory starts (`fe4newclass.class_count`). Only `$87:A4A5`/`A4AF` read `$83:8006`.
+- **Kind flags** `$83:8016`, a byte per class (1 mounted, 2 pegasus, 6 dragon, 8 armored, 16 magic,
+  0 foot); only reader `$84:A05F LDA $838016,X` (class from `$84:A02D`).
+- **AI values** `$86:C359` and `$86:C3C6`, a byte per class; only readers `$86:C34A` and `$86:C3B7`.
+- **Map sprite lists** `$83:805E` (word per class, see Map sprites); only reader `$84:A84D`, then
+  `ADC #$805E`, so the directory can move within bank `$83` while the list offsets stay as they are.
+- **Map battle figure** `$9E:85A4` (see Map battles; the kit's figure hook takes a row per class).
+- **Battle looks** `$97:88C9` (see Battle animations): 17 long operands in `$95:A2C8`–`A3B3` (the
+  table, +1…+7, and −4…−1 for "the row before") and the bound `CPX #$0670` at `$95:A34E`.
+- **Name**: `$87:A4BC` → `JSL $51:0F00` (Naga): slot 576 + class (× 16 + `$2400` → `$51:1300`).
+  Slots 648–655 are empty and 656 is used, so classes 72–79 need no code; past 79 the name would need
+  a hook at `$87:A4C2`. Naga's text table at 0x506200 has no code references.
+- Promotion is per character (`$83:833C`), so there is no class table for it. Special cases by number:
+  classes `$41`/`$42` (civilians) at `$84:882A`/`8A7A`/`BB6E`; 6/`$2C` (Knight Lord/Lord) at `$85:E43C`.
+- The two `CMP #$0048` asserts at `$96:CA2E`/`CA76` guard an event-routine table (`$97:BDD4`), not classes.
+
+A new class (`new_classes.csv`: class, like) starts as a copy of a game class in all of these: its
+record (classes.csv rows fill in the rest), its kind and AI bytes (moved tables in banks `$70`–`$7D`),
+its own copy of the sprite list, the template's map battle figures, and copies of the template's
+battle-look rows (or the project's own rows for it, past the game's 206 in battle_anims.csv). Verified
+in the emulator: Prologue axe fighters moved to a new class 72 (a Barbarian with Str base 15) draw the
+same map sprite, and the game's own getters give Str 15 (5 before); the name lookup reaches slot 648,
+the battle lookup returns the template's looks for each weapon kind.
 
 ## Items: `0x03EAE4`, 106 × 19 bytes, IDs 0–105 (V)
 
@@ -1303,13 +1348,18 @@ adds working Armory and Arena buttons to the Prologue.
 
 | Stat | Getter |
 |---|---|
+| max HP | `$84:9AE5` (cap 80 for named units) |
 | Str | `$84:9B15` |
 | Mag | `$84:9B70` |
 | Skl | `$84:9BCB` |
 | Spd | `$84:9C26` |
 | Def | `$84:9C81` |
 | Res | `$84:9CED` |
-| Lck | `$84:9D59` |
+| Lck | `$84:9DE8` (unit data +7; `$FFFF` for class-based units) |
+| Move | `$84:9D59` (class +25, +3 with item bit `$0002`) |
+
+  (Before 2.4 this table gave `$84:9D59` as the Luck getter; it is Move. The status screen calls
+  Str Mag Skl Spd Lck Def Res from `$8B:B11C`.)
 
   Each getter calls `$84:A6B6` (holy-blood bonus) into `$4C`, which shows as
   "+n" on the status page.
@@ -1860,5 +1910,5 @@ ranges in a table that a value fits (`lo-1 < v` signed, `v <= hi`), else E.
   villages and some battle quotes
 - The +2, +6 and +8 lists in each chapter's info block
 - Holy weapon stat bonuses
-- Promotion table
+- Promotion table (there is none per class: promotion is per character, `$83:833C`)
 - Engine code (65816)

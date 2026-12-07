@@ -11,13 +11,25 @@
 //   personal   +7 HP, +8..+14 Str Mag Skl Spd Def Res Lck growths (%); a child's were combined from the
 //              parents when it was made ($87:A9EA), so its block holds the real ones
 //   classes    $83:8FC5, 31 bytes each: +8 HP, +9..+14 Str Mag Skl Spd Def Res growths (generic units level
-//              with these; no Luck growth)
+//              with these; no Luck growth).  Found the way the game does ($87:A49D): word $83:8006 = T, record =
+//              $83:8000 + T + word $83:(8000 + T + 2 x class), so classes an editor added are found too.
 // Named units level up with their personal growths only (checked: 100% Str/Skl/Def raised exactly those).
 #include <string.h>
 #include "growth.h"
 
-#define CLASSES_OFF 0x038FC5
+#define BANK83 0x030000          // file offset of bank $83 ($83:8000 is at +0x8000)
 #define CLASS_SIZE 31
+
+static int32_t class_record(const uint8_t* rom, uint32_t romLen, int cls) {
+  if(romLen < BANK83 + 0x10000) return -1;
+  const uint8_t* b = rom + BANK83;
+  uint16_t t = b[0x8006] | b[0x8007] << 8;
+  uint16_t at = (uint16_t)(0x8000 + t + 2 * cls);
+  uint16_t e = b[at] | b[(uint16_t)(at + 1)] << 8;
+  uint16_t rec = (uint16_t)(e + t + 0x8000);
+  if(rec < 0x8000 || rec > 0x10000 - CLASS_SIZE) return -1;
+  return BANK83 + rec;
+}
 
 static int w16(const uint8_t* r, uint32_t a) { return r[a] | r[a + 1] << 8; }
 
@@ -55,8 +67,9 @@ void growth_read(const uint8_t* r, const uint8_t* rom, int romLen, int bg2v, int
     int32_t p = follow(r, h + 10, romLen, &inRom);
     if(p < 0 || !inRom) return;
     int cls = rom[p + 4];
-    if(cls >= 128 || CLASSES_OFF + (cls + 1) * CLASS_SIZE > romLen) return;
-    const uint8_t* c = rom + CLASSES_OFF + cls * CLASS_SIZE;
+    int32_t ca = cls < 128 ? class_record(rom, romLen, cls) : -1;
+    if(ca < 0) return;
+    const uint8_t* c = rom + ca;
     g->kind = GROWTH_CLASS;
     g->hp = c[8];
     for(int i = 0; i < 7; i++) g->stat[i] = order[i] == 6 ? -1 : c[9 + order[i]];

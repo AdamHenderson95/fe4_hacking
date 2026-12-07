@@ -2,6 +2,7 @@
 // many rows at once. Every change goes through the same checks as the other pages, and a bulk change is one
 // undo step.
 import { api, h, app, toast, setField, loadTables, refreshSession, registerOpener, here, link } from '../app.js';
+import { GSTATS, genericStats, classRow } from '../stats.js';
 
 const STATS = [['hp', 'HP'], ['str', 'Str'], ['mag', 'Mag'], ['skl', 'Skl'], ['spd', 'Spd'], ['def', 'Def'], ['res', 'Res'], ['lck', 'Lck']];
 const ABSOLUTE = new Set(['hp', 'lck']);          // a unit's own HP and Luck aren't added to a class base
@@ -19,8 +20,10 @@ const TABLES = {
   units_npc: { label: 'Bosses & NPCs', what: 'boss or NPC', cols: unitCols, link: (r, i) => ({ page: 'characters', group: 'units_npc', row: i }), level: true },
   units_generic: {
     label: 'Enemies', what: 'enemy', link: null,
-    hint: 'Generic soldiers. Their stats come from their class and level, so change the level here or the class on Classes.',
-    cols: [num('level', 'Lv', 'Level'), num('authority', 'Leadership', 'Leadership stars (0 to 5)'), { key: '_items', label: 'Items', text: true }],
+    hint: 'Generic soldiers. Each stat is their class\'s base plus its growth × their level ÷ 100 (as the game works it out), so change the level here or the class on Classes. A Power, Magic, Skill or Speed ring adds 5.',
+    cols: [num('level', 'Lv', 'Level'), num('authority', 'Leadership', 'Leadership stars (0 to 5)'),
+      ...GSTATS.map(([k, l], i) => ({ key: '_g' + k, label: l, title: `${l} at their level, from the class`, calc: r => genericStats(classRow(app.tables, r.class), r.level)[k] })),
+      { key: '_items', label: 'Items', text: true }],
   },
   classes: {
     label: 'Classes', what: 'class', link: (r, i) => ({ page: 'classes', row: i }),

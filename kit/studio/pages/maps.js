@@ -1,5 +1,6 @@
 // Maps: paint chapter maps with the game's own tiles; drag castles, villages and units into place.
-import { api, h, app, toast, refreshSession, go, setField, watchJob, registerOpener, here } from '../app.js';
+import { api, h, app, toast, refreshSession, go, setField, watchJob, registerOpener, here, loadTables } from '../app.js';
+import { GSTATS, genericStats } from '../stats.js';
 import { markFindings } from '../shell.js';
 import { openEventAt, openTimeline } from './events.js';
 import { mapActions } from './mapcards.js';
@@ -356,8 +357,7 @@ export async function mapsPage(root) {
         h('button', { class: 'btn btn-gilt', onclick: () => acts.unitCard({ edit: u }) }, 'Edit unit…'),
         h('button', { class: 'chip', 'aria-pressed': String(acts.danger.rows.has(u._row)), onclick: e => { acts.toggleDanger([u._row]); e.currentTarget.setAttribute('aria-pressed', String(acts.danger.rows.has(u._row))); } }, 'Danger zone'),
         h('button', { class: 'btn btn-line danger', onclick: () => acts.remove([u]) }, 'Remove')),
-      h('p', { class: 'hint' }, u.table === 'units_generic' ? 'A generic unit: its stats come from its class and level.' :
-        'Stats, items and skills are on the Characters page.'));
+      u.table === 'units_generic' ? genericLine(u) : h('p', { class: 'hint' }, 'Stats, items and skills are on the Characters page.'));
       return;
     }
     if (st.multi.size > 1) {
@@ -907,6 +907,19 @@ export async function mapsPage(root) {
           change.tables?.some(t => ['deploy', 'locations', 'map_terrain', 'map_sizes', 'units_generic', 'armies'].includes(t))) await reloadData();
     },
   };
+}
+
+// a generic unit's stats, worked out from its class and level as the game does
+function genericLine(u) {
+  const p = h('p', { class: 'hint' }, 'A generic unit: its stats come from its class and level.');
+  loadTables(['classes']).then(() => {
+    const c = app.tables.classes.rows.find(x => x._name === u.class);
+    if (!c || !u.level) return;
+    const g = genericStats(c, u.level);
+    p.replaceChildren(h('b', {}, GSTATS.map(([k, l]) => `${l} ${g[k]}`).join(' · ')), h('br'),
+      `From its class and level (base + growth × ${u.level} ÷ 100). No Luck; a stat ring adds 5.`);
+  }).catch(() => {});
+  return p;
 }
 
 function svg(d) {

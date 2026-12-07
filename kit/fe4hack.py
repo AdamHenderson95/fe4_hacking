@@ -39,6 +39,10 @@ import fe4armies as AR
 import fe4names as NM
 import fe4skills as SK
 import fe4gen2 as G2
+import fe4newclass as NC
+
+NEW_CLASSES = {}      # {new class: template} of the project being built
+BATTLE_GAME_ROWS = None   # battle-look rows before new classes added theirs
 
 
 def _info_cols(tname, rom, rec, cnames, inames, idx=None):
@@ -99,6 +103,7 @@ def extract(rom_path, proj):
             t = rom[L.INSTANCES + i]
             w.writerow([i, t, inames[t] if t < len(inames) else '?'])
     print('wrote', path)
+    NC.export(os.path.join(proj, NC.FILE))
     EV.dump(rom_path, os.path.join(proj, 'events'))
     MP.export(rom, os.path.join(proj, 'maps'))
     LOC.export(rom, os.path.join(proj, 'locations.csv'))
@@ -300,6 +305,11 @@ def apply_project(rom, proj, space=None, far=None):
     space = space or L.BankSpace(rom)
     changes = SK.apply(rom, proj, space, far)          # first: it sets the skill names the tables use
     far = far or L.FreeSpace()
+    global NEW_CLASSES
+    NEW_CLASSES = NC.read(proj)
+    global BATTLE_GAME_ROWS
+    BATTLE_GAME_ROWS = NC.battle_table(rom)[1]
+    changes += len(NC.add(rom, NEW_CLASSES, space, far, NC.battle_rows(proj, BATTLE_GAME_ROWS)))     # before the tables: classes.csv may fill their rows in
     added = _add_units(rom, proj, space)
     changes += len(added)
     for tname, (rows_fn, fields) in L.TABLES.items():
@@ -314,9 +324,12 @@ def apply_project(rom, proj, space=None, far=None):
             for line, row in enumerate(csv.DictReader(f), start=2):
                 key = row['index'].strip()
                 if key not in rows:
+                    if tname == 'classes':
+                        raise SystemExit(f'{path}:{line}: no class {key} (a new class is listed in {NC.FILE} too, with the class it starts as a copy of)')
                     raise SystemExit(f'{path}:{line}: unknown index {key!r} (only units_generic.csv, units_children.csv, units_playable.csv and deploy.csv can gain rows)')
                 a, size = rows[key]
-                if int(key) in added:                  # new unit: blank cells keep the defaults
+                if (tname == 'classes' and int(key) in NEW_CLASSES) or (tname != 'classes' and int(key) in added):
+                    # new unit or class: blank cells keep the defaults
                     row = {k: v for k, v in row.items() if (v or '').strip() != ''}
                 rec = bytearray(rom[a:a + size])
                 _put_fields(rec, fields, row, path, line, tname)
@@ -419,10 +432,10 @@ def build(rom_path, proj, out_path, ips=None, hover=False, msu=False):
     n += OPEN.apply(rom, proj, far, space)
     n += SPR.apply(rom, proj, space)
     n += WK.apply(rom, proj, far)
-    n += MBT.apply(rom, proj, far, 72)
+    n += MBT.apply(rom, proj, far, L.class_count(rom), NEW_CLASSES)
     n += MFX.apply(rom, proj, far)
     n += MU.apply(rom, proj)
-    n += BA.apply(rom, proj)
+    n += BA.apply(rom, proj, BATTLE_GAME_ROWS)   # rows past these were placed with the new classes
     n += SFX.apply_all(rom, proj, far)        # first: new effects add spell numbers
     n += SA.apply(rom, proj, SFX.spell_count(rom))
     n += BA.apply_spells(rom, proj, far)

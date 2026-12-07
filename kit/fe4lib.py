@@ -163,8 +163,8 @@ CLASS_NAMES = 0x506200      # 16-byte slots; class 10 (female Paladin) has no en
 ITEM_NAMES = 0x506700       # 16-byte slots; one name per *group* of 3 broken items
 SKILL_NAMES = 0x507A00
 
-CLASSES = 0x038FC5          # 72 x 31 bytes
-CLASS_COUNT = 72
+CLASSES = 0x038FC5          # 72 x 31 bytes (the game's; new classes: class_rows)
+CLASS_COUNT = 72            # the game's; class_count(rom) counts added ones too
 ITEMS = 0x03EAE4            # 106 x 19 bytes (weapons + staves, IDs 0-105)
 ITEM_COUNT = 106
 RINGS = 0x03F2C2            # 16 x 10 bytes (IDs 106-121)
@@ -189,7 +189,25 @@ def item_names(rom):
 
 def class_names(rom):
     raw = read_names(rom, CLASS_NAMES, 71)
-    return raw[:10] + ['Paladin (F)'] + raw[10:]
+    out = raw[:10] + ['Paladin (F)'] + raw[10:]
+    n = class_count(rom)
+    if n > CLASS_COUNT:                      # new classes: their names are only in Naga's name slots
+        import fe4names
+        out += [fe4names.current_name(rom, fe4names.KINDS['class'][0] + c) for c in range(CLASS_COUNT, n)]
+    return out
+
+
+def class_count(rom):
+    """72, or more when a project added classes (fe4newclass)."""
+    import fe4newclass
+    return fe4newclass.class_count(rom)
+
+
+def class_rows(rom):
+    import fe4newclass
+    names = class_names(rom)
+    return [(i, fe4newclass.record_file(rom, i), CLASS_SIZE, names[i] if i < len(names) else '')
+            for i in range(class_count(rom))]
 
 
 # --------------------------------------------------------------------------
@@ -713,7 +731,7 @@ TABLES = {
     'units_npc': (lambda rom: unit_rows(rom, 2), FIXED_FIELDS),
     'units_generic': (lambda rom: unit_rows(rom, 3), GENERIC_FIELDS),
     'deploy': (deploy_rows, DEPLOY_FIELDS),
-    'classes': (fixed_rows(CLASSES, CLASS_COUNT, CLASS_SIZE, class_names), CLASS_FIELDS),
+    'classes': (class_rows, CLASS_FIELDS),
     'items': (fixed_rows(ITEMS, ITEM_COUNT, ITEM_SIZE, lambda rom: item_names(rom)[:ITEM_COUNT]), ITEM_FIELDS),
     'rings': (fixed_rows(RINGS, RING_COUNT, RING_SIZE, lambda rom: item_names(rom)[ITEM_COUNT:]), RING_FIELDS),
 }
