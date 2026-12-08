@@ -218,6 +218,13 @@ function png(w, h, f) {
   await p.waitForTimeout(4000);
   if (!/copy of Chapter 8/.test(await p.textContent('.mnewch').catch(() => ''))) problems.push('New chapter: no note on its map');
   await p.screenshot({ path: `${shots}/newchapter_map.png` });
+  // its own title card
+  await p.click('.mtools button:has-text("Chapter title…")'); await p.waitForTimeout(1500);
+  const tin = p.locator('.modal input[aria-label="Title"]');
+  await tin.fill('The New Road'); await p.waitForTimeout(800);
+  await p.screenshot({ path: `${shots}/newchapter_title.png` });
+  await p.click('.modal .btn-gilt:has-text("Save")'); await p.waitForTimeout(2000);
+  if (await p.$('.modal input[aria-label="Title"]')) { problems.push('New chapter: the title card did not save'); await p.keyboard.press('Escape'); }
   await p.click('.mtools button:has-text("Chapters…")'); await p.waitForTimeout(1200);
   await p.click('.modal.chdlg .chorder button:has-text("Delete")'); await p.waitForTimeout(2500);
   if ((await p.$$('.modal.chdlg .chorder li.isnew')).length) problems.push('New chapter: Delete left it');

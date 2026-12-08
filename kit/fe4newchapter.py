@@ -39,7 +39,8 @@ INFO_OPS = ((0x86C535, 1), (0x86C53B, 0))
 MAP_OPS = ((0x889272, 1), (0x889278, 0), (0x88930F, 1), (0x889315, 0))
 WORD_TABLES = {'first_song': 0x81AB07, 'phase_song': 0x81AA11, 'opening_song': 0x91F7AE,
                'opening_timer': 0x91F843, 'narration': 0x91D6AE}
-ALIAS_AT = {'title': 0x80F3F5, 'savename': 0x80DB0C, 'worldmap': 0x91AB91}
+NAME_AT = 0x91AB91         # PHP / LDX #0 / STA $7E8B88: the chapter's name for the save screen
+SLOT = 32                  # a name: $09, Naga text, $01
 
 
 def _l(rom, snes):
@@ -147,6 +148,18 @@ def sync_graphics(rom):
         _put(rom, mine + 3, _get(rom, theirs + 3, 13))
         _put(rom, mine + 24, _get(rom, theirs + 24, 3))
     return chapter_count(rom) - FIRST_NEW
+
+
+def set_name(rom, ch, text, slot=None):
+    """A new chapter's name as the save screen shows it (Naga text, at most 30 letters)."""
+    import fe4chaptitle
+    if slot is None:
+        slot = _l(rom, _l(rom, _l(rom, NEXT_AT + 1) + 0x2A) + 4 * (ch - FIRST_NEW))
+    try:
+        b = b'\x09' + fe4chaptitle.encode(text)[:SLOT - 2] + b'\x01'
+    except ValueError as e:
+        raise SystemExit(f'{FILE}: chapter {ch}: {e}')
+    _put(rom, slot, b.ljust(SLOT, b'\0'))
 
 
 def read(proj):
@@ -302,10 +315,22 @@ def add(rom, chapters, far):
     assert _get(rom, 0x80DB0C, 5) == bytes.fromhex('ad6a0d8500')
     _put(rom, 0x80DB0C, bytes([0x22]) + al.to_bytes(3, 'little') + bytes([0x85]))
     _put(rom, 0x80DB10, bytes([0x00]))
-    # $80:DACB LDA $0D6A / JSL $91AB91 -> JSL alias / ... (LDA abs 3 bytes; take the JSL's slot)
-    assert _get(rom, 0x80DACB, 7) == bytes.fromhex('ad6a0d2291ab91')
-    wm = here() - code
-    c2 = bytes([0x22]) + al.to_bytes(3, 'little') + bytes([0x5C, 0x91, 0xAB, 0x91])   # JSL alias / JML $91AB91
-    _put(rom, code + len(c), c2)
-    _put(rom, 0x80DACB, bytes([0xEA, 0xEA, 0xEA, 0x22]) + (code + len(c)).to_bytes(3, 'little'))
+    # the name on the save screen: $91:AB91 builds "Ch. N: title" at $7E:8B88 from the chapter in A (called
+    # from $80:DACE with $0D6A).  A new chapter shows its own name instead (32-byte Naga text slots).
+    assert _get(rom, NAME_AT, 8) == bytes.fromhex('08a200008f888b7e')
+    names = far.alloc(4 * (n - 12))
+    for ch in range(12, n):
+        slot = far.alloc(SLOT)
+        _put(rom, names + 4 * (ch - 12), slot.to_bytes(3, 'little') + b'\0')
+        set_name(rom, ch, next(c.get('name') or f'Chapter {ch}' for c in chapters if c['chapter'] == ch), slot)
+    nm = code + len(c)
+    tbl = names
+    h = bytes([0xC9, 0x0C, 0x00, 0xB0, 0x08, 0x08, 0xA2, 0x00, 0x00, 0x5C, 0x95, 0xAB, 0x91,
+               0x08, 0x8F, 0x88, 0x8B, 0x7E, 0x38, 0xE9, 0x0C, 0x00, 0x0A, 0x0A, 0xAA,
+               0xBF]) + (tbl + 1).to_bytes(3, 'little') + bytes([0x85, 0x25, 0xBF]) + tbl.to_bytes(3, 'little')
+    h += bytes([0x85, 0x24, 0xA9, 0x00, 0x7E, 0x85, 0x28, 0xA9, 0x88, 0x8B, 0x85, 0x27,
+                0x22, 0xF5, 0x98, 0x91, 0x28, 0x6B])
+    _put(rom, nm, h)
+    _put(rom, code + 0x2A, tbl.to_bytes(3, 'little'))       # +0x2A: the name slots' table
+    _put(rom, NAME_AT, bytes([0x5C]) + nm.to_bytes(3, 'little'))
     return nums

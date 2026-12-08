@@ -168,6 +168,9 @@ def edits(rom, work):
     def e_newchapter():
         r = S.api_newchapter({'name': 'The New Road', 'after': 6, 'like': 8}, {})
         assert r['ch'] == 12 and r['lists'], r
+        import fe4chaptitle as CT                           # its own title card (chapter 9's title as the picture)
+        sheet, mp = CT.read(S.rom_data())
+        S.api_chaptitle_set({'ch': 12, 'text': 'The New Road', 'px': CT.picture(sheet, mp, 9, (3, 4, 5))}, {})
         expect.append(('new chapter 12 after 6, like 8', lambda d: [(x['chapter'], x['after'], x['like']) for x in
                                                                      _csv(d, 'new_chapters.csv')] == [('12', '6', '8')]))
     check('edit: a new chapter', e_newchapter)
@@ -415,7 +418,21 @@ def edits(rom, work):
         assert scr[12]['init'] != scr[8]['init'], 'chapter 12 has its own scripts'
         assert MP.header(rom2, 12)['file'] != MP.header(rom2, 8)['file'], 'chapter 12 has its own map header'
         assert MP.load_map(rom2, 12) == MP.load_map(rom2, 8), 'chapter 12 starts as chapter 8\'s map'
-    check('kept: the new chapter in the built ROM (order, own scripts and map header)', newchapter_kept)
+        from cpu65816 import CPU
+        import fe4chaptitle as CT
+        c = CPU(rom2)                                    # the save screen's name, through the game's routine
+        c.P, c.A, c.DB = 0x04, 12, 0x80
+        c.call(0x91AB91, long=True)
+        txt = bytes(c.wram[0x8B88:0x8BB8])
+        assert CT.decode(txt[1:txt.find(b'\x01')]) == 'The New Road', txt
+        from dis65816 import snes_to_file as fo
+        o = fo(0x80F3DD)                                 # the title card's layout map: chapter 12 has its own
+        h = int.from_bytes(rom2[o + 1:o + 4], 'little')
+        assert rom2[o] == 0x22, 'layout map hook'
+        tbl = int.from_bytes(rom2[fo(h) + 11:fo(h) + 14], 'little') - 1
+        ents = [int.from_bytes(rom2[fo(tbl) + 4 * k:fo(tbl) + 4 * k + 3], 'little') for k in range(13)]
+        assert ents[12] != ents[8] and len(set(ents[:12])) == 1, [hex(e) for e in ents]
+    check('kept: the new chapter in the built ROM (order, own scripts, map header, name, title card)', newchapter_kept)
 
     def rebuild_same():
         out2 = os.path.join(work, 'edit2.smc')

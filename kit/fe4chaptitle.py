@@ -295,30 +295,70 @@ def _bank_alloc(space, n):
     raise SystemExit('chapter titles: no room left in banks $80-$88')
 
 
-def _write_cards(rom, far, space, cards):
-    """Each changed chapter gets its own letter sheet; a hook picks the sheet by chapter ($0D6A)."""
+def _write_cards(rom, far, space, cards, new_cards=None):
+    """Each changed chapter gets its own letter sheet; a hook picks the sheet by chapter ($0D6A).
+    new_cards: {new chapter (fe4newchapter): px}.  The game draws a chapter's card from its block of the
+    layout map ($80:F3F5 picks the block, by the chapter a new chapter copies); a new chapter with its own card
+    gets its own copy of the layout map with its card in that block (no label: the block's rows 0-2 are blank),
+    and a second hook picks the layout map by chapter."""
+    import fe4newchapter as NCH
+    new_cards = new_cards or {}
+    n_ch = NCH.chapter_count(rom) if NCH.installed(rom) else CHAPTERS
     sheet, mp = read(rom)
     mp = bytearray(mp)
-    scripts = [SCRIPT] * CHAPTERS
+    scripts = [SCRIPT] * n_ch
+    sheets = [sheet] * CHAPTERS
     so = _fo(SCRIPT)
+
+    def script_for(sh):
+        a = _put(rom, far, fe4lz.compress(sh))
+        # the script runner reads the entry with DB = its bank and the queue at $0446 with the same DB,
+        # so the entry must sit in a bank with WRAM at $0000-$1FFF ($80-$BF)
+        fo, at = _bank_alloc(space, 8)
+        rom[fo:fo + 8] = bytes(rom[so:so + 5]) + a.to_bytes(3, 'little')
+        return at
     for ch, px in sorted(cards.items()):
         try:
             sh, block = build_card(sheet, mp, ch, px)
         except ValueError as e:
             raise SystemExit(f'{FILE}: {e}')
         mp[ch * BLOCK:(ch + 1) * BLOCK] = block
-        a = _put(rom, far, fe4lz.compress(sh))
-        # the script runner reads the entry with DB = its bank and the queue at $0446 with the same DB,
-        # so the entry must sit in a bank with WRAM at $0000-$1FFF ($80-$BF)
-        fo, scripts[ch] = _bank_alloc(space, 8)
-        rom[fo:fo + 8] = bytes(rom[so:so + 5]) + a.to_bytes(3, 'little')
+        sheets[ch] = sh
+        scripts[ch] = script_for(sh)
     a = _put(rom, far, fe4lz.compress(bytes(mp)))
-    for ref, val in zip(MAP_REFS, (a >> 8 & 0xFF, a >> 16, a & 0xFF, a >> 8 & 0xFF)):
-        rom[_fo(ref)] = val
+    maps = [a] * n_ch
+    for ch in range(CHAPTERS, n_ch):
+        t = NCH.source(rom, ch)
+        scripts[ch] = scripts[t]
+        if ch in new_cards:
+            v = bytearray(mp)
+            for r in range(3):                                   # no label ("Chapter 8" isn't this chapter)
+                for c in range(32):
+                    o = t * BLOCK + (r * 32 + c) * 2
+                    v[o:o + 2] = BLANK.to_bytes(2, 'little')
+            try:
+                sh, block = build_card(sheets[t], v, t, new_cards[ch])
+            except ValueError as e:
+                raise SystemExit(f'{FILE}: chapter {ch}: {e}')
+            v[t * BLOCK:(t + 1) * BLOCK] = block
+            scripts[ch] = script_for(sh)
+            maps[ch] = _put(rom, far, fe4lz.compress(bytes(v)))
+    if new_cards:
+        # $80:F3DD LDA #$425A / STA $25 / LDA #$5A10 / STA $24 -> JSL: the layout map by chapter
+        mt = _put(rom, far, b''.join(m.to_bytes(3, 'little') + b'\0' for m in maps))
+        code = (b'\xDA\xAD\x6A\x0D\x29\xFF\x00\x0A\x0A\xAA'
+                + b'\xBF' + (mt + 1).to_bytes(3, 'little') + b'\x85\x25'
+                + b'\xBF' + mt.to_bytes(3, 'little') + b'\x85\x24\xFA\x6B')
+        h = _put(rom, far, code)
+        o = _fo(0x80F3DD)
+        rom[o:o + 10] = b'\x22' + h.to_bytes(3, 'little') + b'\xEA' * 6
+    else:
+        for ref, val in zip(MAP_REFS, (a >> 8 & 0xFF, a >> 16, a & 0xFF, a >> 8 & 0xFF)):
+            rom[_fo(ref)] = val
     table = b''.join(s.to_bytes(3, 'little') + b'\0' for s in scripts)
     tbl = _put(rom, far, table)
     t0, t2 = tbl.to_bytes(3, 'little'), (tbl + 2).to_bytes(3, 'little')
-    code = (b'\xDA\xAD\x6A\x0D\xC9\x0C\x00\x90\x03\xA9\x00\x00\x0A\x0A\xAA'
+    code = (b'\xDA\xAD\x6A\x0D\xC9' + n_ch.to_bytes(2, 'little') + b'\x90\x03\xA9\x00\x00\x0A\x0A\xAA'
             + b'\xBF' + t2 + b'\xEB\x29\x00\xFF\x85\x28'
             + b'\xBF' + t0 + b'\x85\x27\xFA\x6B')
     h = _put(rom, far, code)
@@ -327,26 +367,39 @@ def _write_cards(rom, far, space, cards):
 
 
 def apply(rom, proj, far, space):
+    import fe4newchapter as NCH
+    n_ch = NCH.chapter_count(rom) if NCH.installed(rom) else CHAPTERS
     data = load(proj)
-    data = {c: v for c, v in data.items() if 0 <= c < CHAPTERS and (v.get('px') or v.get('text'))}
+    data = {c: v for c, v in data.items() if 0 <= c < n_ch and (v.get('px') or v.get('text'))}
     if not data:
         return 0
     for c, v in data.items():
         try:
             encode((v.get('text') or '').strip())
         except ValueError as e:
-            raise SystemExit(f'{FILE}: {NAMES[c]}: {e}')
-    n = _write_slots(rom, data)
-    res = _record(rom, data)
+            raise SystemExit(f'{FILE}: {name(c)}: {e}')
+    game = {c: v for c, v in data.items() if c < CHAPTERS}
+    n = _write_slots(rom, game)
+    for c, v in data.items():
+        if c >= CHAPTERS and (v.get('text') or '').strip():
+            NCH.set_name(rom, c, v['text'].strip())      # the save screen's name for a new chapter
+            n += 1
+    res = _record(rom, game)
     if res.startswith('left'):
         print('chapter titles: end-of-game record', res)
-    cards = {c: v['px'] for c, v in data.items() if v.get('px')}
-    if cards:
+    cards = {c: v['px'] for c, v in game.items() if v.get('px')}
+    new_cards = {c: v['px'] for c, v in data.items() if c >= CHAPTERS and v.get('px')}
+    if cards or new_cards:
         if not known(rom):
             raise SystemExit('chapter titles: this ROM\'s title card code is not the one the kit knows; left as it is')
-        _write_cards(rom, far, space, cards)
-        n += len(cards)
+        _write_cards(rom, far, space, cards, new_cards)
+        n += len(cards) + len(new_cards)
     return n
+
+
+def name(c):
+    import fe4newchapter as NCH
+    return NAMES[c] if c < CHAPTERS else NCH.NAMES.get(c, f'Chapter {c}')
 
 
 def parse(blob):
@@ -362,16 +415,20 @@ def dump(data):
 
 def info(rom, data=None, ch=None):
     """What the editor shows: per chapter the label and title pictures and the names."""
+    import fe4newchapter as NCH
     sheet, mp = read(rom)
     data = data or {}
     out = []
-    for c in range(CHAPTERS):
+    for c in range(NCH.count(rom)):
         if ch is not None and c != ch:
             continue
         own = data.get(c, {})
-        out.append({'ch': c, 'name': NAMES[c], 'gameText': _slot_text(rom, c),
-                    'text': own.get('text', ''), 'custom': bool(own.get('px')),
-                    'label': picture(sheet, mp, c, (0, 1, 2)), 'orig': picture(sheet, mp, c, (3, 4, 5)),
+        t = NCH.rom_ch(rom, c)                  # a new chapter starts with the card of the chapter it copies
+        new = c >= CHAPTERS
+        out.append({'ch': c, 'name': name(c), 'gameText': NCH.NAMES.get(c, '') if new else _slot_text(rom, c),
+                    'text': own.get('text', ''), 'custom': bool(own.get('px')), 'newChapter': new,
+                    'label': ('0' * (W * H)) if new else picture(sheet, mp, t, (0, 1, 2)),   # a new card has no label
+                    'orig': picture(sheet, mp, t, (3, 4, 5)),
                     'px': own.get('px', ''), 'look': own.get('look')})
     return {'chapters': out, 'w': W, 'h': H, 'greys': GREYS[1:], 'textMax': TEXT_MAX,
             'chars': ''.join(sorted(CHARS))}

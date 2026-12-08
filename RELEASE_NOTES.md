@@ -1,3 +1,19 @@
+# Builder of the Holy War 2.6
+
+New chapters get their own title card and name.
+
+### New
+- **Chapter title…** on a new chapter's map makes its own title card, drawn in the game's style like the other
+  chapters' (without the "Chapter N" line, which belongs to the game's chapters).
+- The save screen shows a new chapter's own name (the name you gave it, or its title).
+
+### Fixed
+- With a custom title card on the Prologue, a new chapter showed the wrong letters on its card.
+
+Download **BuilderOfTheHolyWar-2.6.zip**. The PC port is still 1.1.1.
+
+---
+
 # Builder of the Holy War 2.5
 
 New chapters.

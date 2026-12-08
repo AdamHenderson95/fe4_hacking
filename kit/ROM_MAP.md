@@ -1818,7 +1818,7 @@ watch over New Game → Prologue → chapter 1 → chapter 2):
 | narration | `$8D:FC56`, words in bank `$8D` (entry 0 past 17) | `$91:D6AD` |
 | turns taken | `$0D93` + 2 × chapter (12 words; `$0DAB` is used for something else) | `$81:B2D4` |
 | title card | `$80:F3F5 CMP #$000C` (hangs past 11), `JSR ($F413,X)`: 12 DMA routines | — |
-| name on the save screen | `$80:DB0C`, `$80:DB74` 12 × ptr24 | — |
+| name on the save screen | `$80:DACB` → `$91:AB91`: "Ch. N: title" built at `$7E:8B88` from the label texts `$50:6000`/`6030`/`6180`/`61B0` (`$91:AC96`) and the title slot word table `$8D:9BF6` (`$91:ACE2`, slots in bank `$50`); `$80:DB0C`/`$80:DB74` 12 × ptr24 is the tile line above it | — |
 | world-map highlight | `$91:AB91` (`CMP #$000C`, other path past 11) | — |
 | gen-2 rules | about 20 `CMP #$0006` (chapter ≥ 6 = second generation), `== 6` the transition | — |
 | ending | `$81:B2AF`/`B2E7`, `$84:B936` (`== 11`): no Save Game screen, the ending follows | — |
@@ -1829,8 +1829,14 @@ hold and the Final Chapter stays last. The build moves the event header, chapter
 the five word tables to free space with an entry per chapter (each new chapter gets its own event header with its
 own chapter word, and its own map header), replaces `$81:B30C` with a JSL to a byte table "the chapter after
 each", skips the turn record for new chapters (`$81:B2CC`), and points the title card, save-screen name and
-world-map highlight at the template chapter (`$80:F3F5`, `$80:DB0C`, `$80:DACB`; the kit's tile-set loader asks
-the same routine). After the tile changes a new chapter's map header takes its template's tiles, palettes and
+world-map highlight at the template chapter (`$80:F3F5`, `$80:DB0C`; the kit's tile-set loader asks the same
+routine). Its save-screen name: `$91:AB91` jumps to a hook that, for chapter ≥ 12, copies the chapter's own 32-byte
+name slot (`$09` text `$01`) to `$7E:8B88` instead of building "Ch. N: title" (2.6). Its own title card (2.6): the
+card is drawn from the template's block of the layout map, so a new chapter with a card gets its own copy of the
+layout map with its title in that block (label rows blank) and its own letter sheet; `$80:F3DD` (`LDA #$425A …
+STA $24`) becomes a JSL that picks the layout map by chapter, and the sheet hook's table grows to every chapter.
+V: a copy of chapter 8 with chapter 9's title picture shows "For Whose Sake" alone on its card when reached from
+chapter 6's Save Game screen; `$91:AB91` with A = 12 gives "The New Road". After the tile changes a new chapter's map header takes its template's tiles, palettes and
 terrain (`sync_graphics`). The editor gives it its own events file (its own copies of the deploy lists its
 scripts bring in with `4E`), map, songs and map size; scenes, castles, villages and armies are the template's.
 Verified in lsrun: chapter 12 = copy of 8 opened directly gives the same frames as chapter 8; a copy of 9 after

@@ -58,7 +58,7 @@ import fe4skillanim                # noqa: E402
 from fe4project import Project, load_settings, save_settings   # noqa: E402
 
 APP = 'Builder of the Holy War'
-VERSION = '2.5'
+VERSION = '2.6'
 STATIC = os.path.join(KIT, 'studio')
 
 # ---------------------------------------------------------------- state
@@ -606,7 +606,8 @@ def api_chaptitle_set(b, q):
     p = need_project()
     rom = rom_data()
     ch = int(b.get('ch', -1))
-    if not 0 <= ch < fe4chaptitle.CHAPTERS:
+    import fe4newchapter as NCH
+    if not 0 <= ch < NCH.count(rom):
         raise ValueError('No such chapter.')
     data = chaptitle_data()
     if b.get('reset'):
@@ -620,7 +621,14 @@ def api_chaptitle_set(b, q):
         fe4chaptitle.encode(text)                              # ValueError: a letter the game lacks
         px = str(b.get('px', ''))
         sheet, mp = fe4chaptitle.read(rom)
-        fe4chaptitle.build_card(sheet, mp, ch, px)              # ValueError: doesn't fit
+        t = NCH.rom_ch(rom, ch)                                 # a new chapter's card goes in its template's
+        if t != ch:                                             # block, with no label
+            mp = bytearray(mp)
+            for r in range(3):
+                for c in range(32):
+                    o = t * fe4chaptitle.BLOCK + (r * 32 + c) * 2
+                    mp[o:o + 2] = fe4chaptitle.BLANK.to_bytes(2, 'little')
+        fe4chaptitle.build_card(sheet, mp, t, px)               # ValueError: doesn't fit
         data[ch] = {'text': text, 'px': px}
         if b.get('look'):
             data[ch]['look'] = {k: b['look'][k] for k in ('font', 'size', 'width') if k in b['look']}
@@ -7204,6 +7212,10 @@ def api_newchapter(b, q):
                 r = tt.rows[k]
                 if r.get(key) == str(c) and (tn != 'music' or r.get('table') in ('first', 'phase', 'opening')):
                     ops.append(('rows', tn, k, [dict(r)], []))
+        titles = chaptitle_data()
+        if c in titles:                                  # its title card
+            rest = {k: v for k, v in titles.items() if k != c}
+            ops.append(('blob', fe4chaptitle.FILE, p.blob(fe4chaptitle.FILE).data, fe4chaptitle.dump(rest)))
         k = next(i for i, r in enumerate(t.rows) if r.get('chapter') == str(c))
         ops.append(('rows', 'new_chapters', k, [dict(t.rows[k])], []))
         p.edit(ops)
@@ -7213,8 +7225,12 @@ def api_newchapter(b, q):
     name = str(b.get('name', '')).strip()
     if not name:
         raise ValueError('Give the chapter a name.')
-    if len(name) > 40:
-        raise ValueError('Keep the name to 40 letters.')
+    if len(name) > fe4chaptitle.TEXT_MAX:
+        raise ValueError(f'Keep the name to {fe4chaptitle.TEXT_MAX} letters (the save screen shows it).')
+    try:
+        fe4chaptitle.encode(name)
+    except ValueError as e:
+        raise ValueError(f'The game has no letter for something in "{name}": {e}')
     like, after = int(b.get('like', -1)), int(b.get('after', -1))
     if not 6 <= like <= 10:
         raise ValueError('A new chapter starts as a copy of one of chapters 6-10 (the second generation).')

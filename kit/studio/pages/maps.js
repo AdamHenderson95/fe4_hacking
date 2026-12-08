@@ -124,11 +124,11 @@ export async function mapsPage(root) {
     here(maps.find(m => m.ch === st.ch)?.title || '', { page: 'maps', ch: st.ch });
     // a chapter the project added: its tiles, castles and title are those of the chapter it copies
     const nc = M.newChapter;
-    for (const sel of ['.mtileset2', '.mtitlebtn']) { const b = toolbar.querySelector(sel); if (b) b.hidden = !!nc; }
+    for (const sel of ['.mtileset2']) { const b = toolbar.querySelector(sel); if (b) b.hidden = !!nc; }
     const te = palette.querySelector('.mtile-edit'); if (te) te.hidden = !!nc;
     newNote.hidden = !nc;
     newNote.textContent = nc ? `${nc.name} is a chapter you added (chapter ${M.ch}): a copy of ${nc.likeTitle}, played after ${nc.afterTitle}. `
-      + `Paint its map, place its units and change its events here; its castles, villages, map tiles and title card are ${nc.likeTitle}'s.` : '';
+      + `Paint its map, place its units and change its events here, and give it its own title card with Chapter title…; its castles, villages and map tiles are ${nc.likeTitle}'s.` : '';
     atlas = await loadImage(`/gfx/tiles/${st.ch}.png${M.tilesVer && M.tilesVer !== 'rom' ? '?c=' + M.tilesVer : ''}`);
     view.classList.remove('loading');
     const used = [...new Set(M.terrain)].sort((a, b) => a - b);

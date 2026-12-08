@@ -496,7 +496,7 @@ export async function openChapters(onDone) {
     const added = chapters.filter(c => c.new);
     const newest = added.length ? Math.max(...added.map(c => c.ch)) : null;
     const game = chapters.filter(c => c.ch >= 6 && c.ch <= 10);
-    const name = h('input', { class: 'in', maxlength: 40, 'aria-label': 'Name', placeholder: 'e.g. The Road to Grannvale' });
+    const name = h('input', { class: 'in', maxlength: 30, 'aria-label': 'Name', placeholder: 'e.g. The Road to Grannvale' });
     const after = h('select', { class: 'in', 'aria-label': 'Comes after' },
       chapters.filter(c => (c.ch >= 6 && c.ch <= 10) || c.new).map(c => h('option', { value: c.ch }, c.title.split(':')[0] + (c.new ? ` (${c.title})` : ''))));
     const like = h('select', { class: 'in', 'aria-label': 'Starts as a copy of' }, game.map(c => h('option', { value: c.ch }, c.title)));
@@ -516,7 +516,7 @@ export async function openChapters(onDone) {
     name.addEventListener('keydown', e => { if (e.key === 'Enter') add.click(); });
     box.replaceChildren(
       h('h2', {}, 'Chapters'),
-      h('p', { class: 'hint' }, 'The order the game plays them in. A new chapter starts as a copy of one of chapters 6-10, with its own events, map, units and songs; its castles, villages and map tiles are those of the chapter it copies. New chapters go in the second generation, before the Final Chapter.'),
+      h('p', { class: 'hint' }, 'The order the game plays them in. A new chapter starts as a copy of one of chapters 6-10, with its own events, map, units and songs, and the name you give it on the save screen; give it a title card with Chapter title… on Maps. Its castles, villages and map tiles are those of the chapter it copies. New chapters go in the second generation, before the Final Chapter.'),
       h('ol', { class: 'chorder' }, chapters.map(c => h('li', { class: c.new ? 'isnew' : '' },
         h('span', {}, c.title), c.new ? h('span', { class: 'chtag' }, 'new') : null,
         c.ch === newest ? h('button', { class: 'btn btn-line btn-small', title: 'Delete this chapter (its events, map and its own deploy lists)', onclick: async () => {
