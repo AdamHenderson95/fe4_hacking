@@ -1,7 +1,7 @@
 // Maps: paint chapter maps with the game's own tiles; drag castles, villages and units into place.
-import { api, h, app, toast, refreshSession, go, setField, watchJob, registerOpener, here, loadTables } from '../app.js';
+import { api, h, app, toast, refreshSession, go, setField, watchJob, registerOpener, here, loadTables, rerender } from '../app.js';
 import { GSTATS, genericStats } from '../stats.js';
-import { markFindings } from '../shell.js';
+import { markFindings, openChapters } from '../shell.js';
 import { openEventAt, openTimeline } from './events.js';
 import { mapActions } from './mapcards.js';
 
@@ -85,7 +85,8 @@ export async function mapsPage(root) {
     h('button', { class: 'btn btn-line', title: 'How this chapter is won', onclick: () => acts.winCard() }, '★ Win condition…'),
     h('button', { class: 'btn btn-line', title: 'How this chapter is lost', onclick: () => acts.loseCard() }, 'Lose conditions…'),
     h('button', { class: 'btn btn-line', title: 'The chapter\'s story in order, on the Events page', onclick: () => { openTimeline(st.ch); go('events'); } }, 'Timeline'),
-    h('button', { class: 'btn btn-line', title: 'The title shown when the chapter starts', onclick: () => acts.titleCard() }, 'Chapter title…'),
+    h('button', { class: 'btn btn-line mtitlebtn', title: 'The title shown when the chapter starts', onclick: () => acts.titleCard() }, 'Chapter title…'),
+    h('button', { class: 'btn btn-line', title: 'The chapters in the order they are played, and new chapters', onclick: () => openChapters(ch => { if (ch !== undefined) { if (ch !== null) st.ch = ch; rerender(); } }) }, 'Chapters…'),
     h('button', { class: 'btn btn-line', title: 'What plays when the chapter starts', onclick: () => acts.openingCard() }, 'Opening scene…'),
     h('button', { class: 'btn btn-gilt mtest', title: 'Build the game and open the PC port with New Game going straight to this chapter', onclick: () => testChapter() }, '▶ Test this chapter'));
 
@@ -110,7 +111,8 @@ export async function mapsPage(root) {
   const unitsPanel = h('section', { class: 'mpanel' }, h('div', { class: 'mpanel-head' }, h('h3', {}, 'Units')), listsBox);
   const side = h('div', { class: 'mside' }, inspector, palette, unitsPanel);
   const status = h('div', { class: 'mstatus', 'aria-live': 'off' });
-  root.append(h('div', { class: 'mapedit' }, toolbar, view, side, status));
+  const newNote = h('p', { class: 'note mnewch', hidden: true });
+  root.append(newNote, h('div', { class: 'mapedit' }, toolbar, view, side, status));
 
   chapterSel.onchange = () => { st.ch = Number(chapterSel.value); st.sel = null; load(); };
   terrainSel.onchange = () => { st.terrainFilter = terrainSel.value; drawPalette(); };
@@ -120,6 +122,13 @@ export async function mapsPage(root) {
     view.classList.add('loading');
     M = await api('map?ch=' + st.ch);
     here(maps.find(m => m.ch === st.ch)?.title || '', { page: 'maps', ch: st.ch });
+    // a chapter the project added: its tiles, castles and title are those of the chapter it copies
+    const nc = M.newChapter;
+    for (const sel of ['.mtileset2', '.mtitlebtn']) { const b = toolbar.querySelector(sel); if (b) b.hidden = !!nc; }
+    const te = palette.querySelector('.mtile-edit'); if (te) te.hidden = !!nc;
+    newNote.hidden = !nc;
+    newNote.textContent = nc ? `${nc.name} is a chapter you added (chapter ${M.ch}): a copy of ${nc.likeTitle}, played after ${nc.afterTitle}. `
+      + `Paint its map, place its units and change its events here; its castles, villages, map tiles and title card are ${nc.likeTitle}'s.` : '';
     atlas = await loadImage(`/gfx/tiles/${st.ch}.png${M.tilesVer && M.tilesVer !== 'rom' ? '?c=' + M.tilesVer : ''}`);
     view.classList.remove('loading');
     const used = [...new Set(M.terrain)].sort((a, b) => a - b);

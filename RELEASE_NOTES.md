@@ -1,3 +1,20 @@
+# Builder of the Holy War 2.5
+
+New chapters.
+
+### New
+- **New chapters:** **Chapters…** (on Events, on Maps, or in Ctrl+K) shows the order the chapters are played in
+  and adds up to 6 new ones. Each starts as a copy of one of chapters 6-10 and goes after the chapter you choose
+  (6-10 or another new one), before the Final Chapter. It has its own events, map, units and songs: paint it,
+  place units, add events and test it like any other chapter. Its castles, villages, armies, scenes, map tiles and
+  title card are those of the chapter it copies.
+- New classes are now checked on screen too: a new class's name and stats on the status screen, and its own
+  battle look in a real battle.
+
+Download **BuilderOfTheHolyWar-2.5.zip**. The PC port is still 1.1.1.
+
+---
+
 # Builder of the Holy War 2.4 and PC port 1.1.1
 
 New classes, and enemy stats you can see.

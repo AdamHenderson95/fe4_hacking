@@ -102,11 +102,19 @@ BOSSES = [0x84D742 + 5 * i for i in range(20)]   # CMP #unit operands: who plays
 BOSS_FILE = 'music_bosses.csv'
 
 
-def places():
-    return {'first': [(FIRST_PHASE + 2 * i, CHAPTER_NAMES[i]) for i in range(CHAPTERS)],
-            'phase': [(YOUR_PHASE + 2 * i, CHAPTER_NAMES[i]) for i in range(CHAPTERS)],
+def places(rom=None):
+    """Where each song number is.  With a ROM that has new chapters (fe4newchapter) the per-chapter tables are
+    where the game reads them now, one entry per chapter."""
+    import fe4newchapter as NCH
+    first, phase, opening, n = FIRST_PHASE, YOUR_PHASE, OPENING, CHAPTERS
+    if rom is not None and NCH.installed(rom):
+        first, phase, opening = (NCH.word_table(rom, k) for k in ('first_song', 'phase_song', 'opening_song'))
+        n = NCH.chapter_count(rom)
+    label = lambda i: CHAPTER_NAMES[i] if i < CHAPTERS else NCH.NAMES.get(i, f'Chapter {i}')  # noqa: E731
+    return {'first': [(first + 2 * i, label(i)) for i in range(n)],
+            'phase': [(phase + 2 * i, label(i)) for i in range(n)],
             'army': [(ARMY_PHASE + 2 * i, None) for i in range(ARMY_NAMES)],
-            'opening': [(OPENING + 2 * i, CHAPTER_NAMES[i]) for i in range(CHAPTERS)],
+            'opening': [(opening + 2 * i, label(i)) for i in range(n)],
             'fixed': FIXED, 'battle': BATTLE, 'battle_more': BATTLE_MORE}
 
 
@@ -198,7 +206,7 @@ def apply(rom, proj):
     t = read(proj)
     n = 0
     if t:
-        P = places()
+        P = places(rom)
         for name, vals in t.items():
             if name not in P:
                 continue

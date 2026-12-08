@@ -58,7 +58,7 @@ import fe4skillanim                # noqa: E402
 from fe4project import Project, load_settings, save_settings   # noqa: E402
 
 APP = 'Builder of the Holy War'
-VERSION = '2.4'
+VERSION = '2.5'
 STATIC = os.path.join(KIT, 'studio')
 
 # ---------------------------------------------------------------- state
@@ -127,6 +127,9 @@ def open_project(d):
         else:                                                        # kits before v46 / v47
             fe4mapfx.upgrade_colours(rom, d, L.item_names(rom))
         fe4music.upgrade(rom, d, fe4music.CHAPTER_NAMES, lambda i: fe4locations.castle_name(rom, i))   # kits before v50
+        if not os.path.exists(os.path.join(d, 'new_chapters.csv')):   # editors before 2.5: no new chapters
+            import fe4newchapter
+            fe4newchapter.export(os.path.join(d, 'new_chapters.csv'))
         if not os.path.exists(os.path.join(d, 'new_classes.csv')):   # editors before 2.4: no new classes
             import fe4newclass
             fe4newclass.export(os.path.join(d, 'new_classes.csv'))
@@ -208,7 +211,7 @@ def port_exe():
 
 # ---------------------------------------------------------------- data for the pages
 TABLES = {'units_playable', 'units_children', 'units_npc', 'units_generic', 'classes', 'items', 'rings',
-          'item_instances', 'skills', 'names', 'lovers', 'gen2_rules', 'deploy', 'locations', 'arena', 'armies', 'talks', 'map_sprites', 'map_terrain', 'battle_anims', 'spells', 'skill_anims', 'map_battle', 'map_spells', 'map_palettes', 'map_colour_words', 'map_spell_block', 'music', 'music_bosses', 'new_classes'}
+          'item_instances', 'skills', 'names', 'lovers', 'gen2_rules', 'deploy', 'locations', 'arena', 'armies', 'talks', 'map_sprites', 'map_terrain', 'battle_anims', 'spells', 'skill_anims', 'map_battle', 'map_spells', 'map_palettes', 'map_colour_words', 'map_spell_block', 'music', 'music_bosses', 'new_classes', 'new_chapters'}
 
 
 def unit_portrait(table, row):
@@ -1012,8 +1015,9 @@ class Handler(BaseHTTPRequestHandler):
                 ch = int(path.rsplit('/', 1)[1].split('.')[0])
             except ValueError:
                 return self._send(404, 'no')
-            if rom is None or not 0 <= ch < fe4maps.MAP_COUNT:
+            if rom is None or not 0 <= ch < fe4maps.count(rom):
                 return self._send(404, 'no')
+            ch = site_ch(ch)                    # a new chapter has its template's tiles
             if tiles_version(ch) == 'rom':
                 return self._send(200, fe4gfx.map_atlas(rom, ch)[0], 'image/png', cache=True)
             g = chapter_gfx(ch)
@@ -1024,10 +1028,10 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 return self._send(404, 'no')
             p = project()
-            m = p.map(ch) if p and rom_data() is not None and 0 <= ch < fe4maps.MAP_COUNT else None
+            m = p.map(ch) if p and rom_data() is not None and 0 <= ch < fe4maps.count(rom_data()) else None
             if m is None:
                 return self._send(404, 'no')
-            return self._send(200, fe4mapset.map_png(chapter_gfx(ch), m.words, box=map_area(ch)), 'image/png')
+            return self._send(200, fe4mapset.map_png(chapter_gfx(site_ch(ch)), m.words, box=map_area(ch)), 'image/png')
         if path.startswith('/gfx/tile/'):
             q = parse_qs(u.query)
             try:
@@ -1036,9 +1040,9 @@ class Handler(BaseHTTPRequestHandler):
                 scale = max(1, min(int(q.get('s', ['1'])[0]), 16))
             except ValueError:
                 return self._send(404, 'no')
-            if rom_data() is None or not 0 <= ch < fe4maps.MAP_COUNT or not 0 <= k < 1024:
+            if rom_data() is None or not 0 <= ch < fe4maps.count(rom_data()) or not 0 <= k < 1024:
                 return self._send(404, 'no')
-            return self._send(200, chapter_gfx(ch).metatile_png(k, scale), 'image/png', cache='c' in q)
+            return self._send(200, chapter_gfx(site_ch(ch)).metatile_png(k, scale), 'image/png', cache='c' in q)
         # static files
         if path in ('/', ''):
             path = '/index.html'
@@ -1080,7 +1084,22 @@ class Handler(BaseHTTPRequestHandler):
 def need_project():
     if project() is None:
         raise RuntimeError('Open or create a project first.')
+    sync_new_chapters(project())
     return project()
+
+
+def sync_new_chapters(p):
+    """Tell the readers that work on the clean ROM about the project's new chapters (new_chapters.csv)."""
+    import fe4newchapter as NCH
+    t = p.table('new_chapters')
+    rows = []
+    for r in t.rows if t else []:
+        try:
+            rows.append({'chapter': int(r['chapter']), 'after': int(r['after']), 'like': int(r['like']),
+                         'name': r.get('name') or ''})
+        except (KeyError, ValueError):
+            pass
+    NCH.set_project(rows)
 
 
 def api_session(b, q):
@@ -2844,11 +2863,30 @@ def chapter_title(ch):
     return t.split(':')[0] + ': ' + own if own else t
 
 
-CHAPTER_TITLES = ['Prologue: Birth of a Crusader', "Chapter 1: The Spirit Forest's Maiden", 'Chapter 2: Crisis in Agustria',
+class _ChapterTitles(list):
+    """The 12 chapters' titles, then the open project's new chapters (fe4newchapter) by their names."""
+
+    def __len__(self):
+        import fe4newchapter as NCH
+        return list.__len__(self) + len(NCH.LIKE)
+
+    def __getitem__(self, i):
+        import fe4newchapter as NCH
+        if isinstance(i, int) and i >= list.__len__(self):
+            if i not in NCH.NAMES:
+                raise IndexError(i)
+            return NCH.NAMES[i]
+        return list.__getitem__(self, i)
+
+    def __iter__(self):
+        return (self[i] for i in range(len(self)))
+
+
+CHAPTER_TITLES = _ChapterTitles(['Prologue: Birth of a Crusader', "Chapter 1: The Spirit Forest's Maiden", 'Chapter 2: Crisis in Agustria',
                   'Chapter 3: Eldigan the Lionheart', 'Chapter 4: Dance in the Skies', 'Chapter 5: Threshold of Fate',
                   'Chapter 6: Heirs to the Light', 'Chapter 7: Beyond the Desert',
                   'Chapter 8: The Dracoknights of Thracia', 'Chapter 9: For Whose Sake',
-                  'Chapter 10: Light and Darkness', 'Endgame: The Final Holy War']
+                  'Chapter 10: Light and Darkness', 'Endgame: The Final Holy War'])
 # terrain types 0-7 are named by the game's terrain window text; the rest are named from how they look
 TERRAIN_NAMES = {0: 'Peak', 1: 'Thicket', 2: 'Cliff', 3: 'Plain', 4: 'Forest', 5: 'Sea', 6: 'River', 7: 'Mountain',
                  8: 'Desert', 9: 'Castle', 10: 'Gate', 12: 'Castle gate', 13: 'Castle walls', 14: 'Wasteland',
@@ -2936,7 +2974,7 @@ def api_map(b, q):
     locs = []
     lt = p.table('locations')
     for i, r in enumerate(lt.rows if lt else []):
-        if str(r.get('chapter')) == str(ch):
+        if str(r.get('chapter')) == str(site_ch(ch)):
             locs.append({'_row': i, 'index': r.get('index'), 'kind': r.get('kind'), 'name': r.get('_castle_name') or '',
                          'x': r.get('x'), 'y': r.get('y'), 'gold': r.get('gold', ''), 'facilities': r.get('facilities', '')})
     # deploy lists that belong to this chapter
@@ -3003,7 +3041,7 @@ def api_map(b, q):
             'terrainNames': {str(k): v for k, v in TERRAIN_NAMES.items()}, 'impassable': sorted(IMPASSABLE),
             'locations': locs, 'deploy': [dict(lists[k], when=whens.get(k, {}).get('when', '')) for k in sorted(lists)], 'areas': chapter_areas(ch),
             'endings': endings,
-            'tilesVer': tiles_version(ch), 'area': list(map_area(ch))}
+            'tilesVer': tiles_version(site_ch(ch)), 'area': list(map_area(ch)), 'newChapter': new_chapter_info(ch)}
 
 
 def map_area(ch):
@@ -3239,7 +3277,7 @@ def api_events(b, q):
     locs = []
     lt = p.table('locations')
     for i, r in enumerate(lt.rows if lt else []):
-        if str(r.get('chapter')) == str(ch):
+        if str(r.get('chapter')) == str(site_ch(ch)):
             locs.append({'index': r.get('index'), 'kind': r.get('kind'), 'name': r.get('_castle_name') or '',
                          'x': r.get('x'), 'y': r.get('y')})
     scenes = {}
@@ -3284,9 +3322,30 @@ def api_chapters(b, q):
     out = []
     for f in p.evt_files():
         m = re.match(r'ch(\d+)_', f)
-        if m and int(m.group(1)) < len(CHAPTER_TITLES):
-            out.append({'ch': int(m.group(1)), 'title': CHAPTER_TITLES[int(m.group(1))]})
+        if m and int(m.group(1)) < len(CHAPTER_TITLES) and (int(m.group(1)) < 12 or 'unused' not in f):
+            ch = int(m.group(1))
+            out.append({'ch': ch, 'title': CHAPTER_TITLES[ch], 'new': ch >= 12})
+    order = new_chapter_order()
+    out.sort(key=lambda c: order.index(c['ch']) if c['ch'] in order else 99)
     return {'chapters': out}
+
+
+def new_chapter_order():
+    """The chapters in the order they're played (new chapters go in after the one they follow)."""
+    import fe4newchapter as NCH
+    t = need_project().table('new_chapters')
+    nxt = list(range(1, 12)) + [11]
+    for r in sorted(t.rows if t else [], key=lambda r: int(r['chapter'])):
+        c, a = int(r['chapter']), int(r['after'])
+        nxt += [0] * (c + 1 - len(nxt))
+        nxt[c], nxt[a] = nxt[a], c
+    seq, k = [], 0
+    while k not in seq and k < len(nxt):
+        seq.append(k)
+        if k == 11:
+            break
+        k = nxt[k]
+    return seq
 
 
 def api_scene(b, q):
@@ -4157,7 +4216,7 @@ def cmd_lists(c, idx):
 def loc_label(ch, n):
     lt = need_project().table('locations')
     for r in lt.rows if lt else []:
-        if r.get('chapter') == str(ch) and _num(r.get('index'), -1) == n:
+        if r.get('chapter') == str(site_ch(ch)) and _num(r.get('index'), -1) == n:
             return (r.get('_castle_name') or f'castle {n}') if r.get('kind') == 'castle' else f'village {n}'
     return f'location {n}'
 
@@ -5049,7 +5108,7 @@ def api_wincond(b, q):
     holders = {k: names.get(sl, f'army slot {sl}') for k, sl in castle_holders(ch).items()}
     castles = [{'index': _num(r['index']), 'name': r.get('_castle_name') or f"castle {r['index']}", 'x': r.get('x'), 'y': r.get('y'),
                 'holder': holders.get(_num(r['index']), '')}
-               for r in (lt.rows if lt else []) if r.get('chapter') == str(ch) and r.get('kind') == 'castle']
+               for r in (lt.rows if lt else []) if r.get('chapter') == str(site_ch(ch)) and r.get('kind') == 'castle']
     slots = _chapter_slots(ch)
     dep = chapter_deploy(ch)
     count = {}
@@ -5127,7 +5186,7 @@ SITE_FOOT = {'castle': (-1, -1, 1, 2), 'village': (-1, -1, 1, 0)}     # x0, y0, 
 
 def _site_rows(ch):
     lt = need_project().table('locations')
-    return sorted(((i, r) for i, r in enumerate(lt.rows) if r.get('chapter') == str(ch)), key=lambda t: _num(t[1]['index']))
+    return sorted(((i, r) for i, r in enumerate(lt.rows) if r.get('chapter') == str(site_ch(ch))), key=lambda t: _num(t[1]['index']))
 
 
 def _loc_refs(ch, loc):
@@ -5677,7 +5736,7 @@ def api_armies(b, q):
     locs = []
     lt = p.table('locations')
     for r in lt.rows if lt else []:
-        if str(r.get('chapter')) == str(ch):
+        if str(r.get('chapter')) == str(site_ch(ch)):
             locs.append({'index': int(r['index']), 'kind': r.get('kind'), 'name': r.get('_castle_name') or '',
                          'x': r.get('x'), 'y': r.get('y')})
     lname = {l['index']: (l['name'] or 'castle %d' % l['index']) if l['kind'] == 'castle' else 'village %d' % l['index']
@@ -6142,8 +6201,29 @@ def api_mapsprite(b, q):
 _gfx_cache = {}
 
 
+def new_chapter_info(ch):
+    """For a chapter the project added: {like, after, name, likeTitle}; else None."""
+    import fe4newchapter as NCH
+    if ch < NCH.FIRST_NEW or ch not in NCH.LIKE:
+        return None
+    t = need_project().table('new_chapters')
+    r = next((r for r in t.rows if r.get('chapter') == str(ch)), {})
+    like, after = NCH.LIKE[ch], _num(r.get('after'), 0)
+    return {'like': like, 'after': after, 'name': NCH.NAMES[ch], 'likeTitle': CHAPTER_TITLES[like].split(':')[0],
+            'afterTitle': CHAPTER_TITLES[after].split(':')[0] if after < len(CHAPTER_TITLES) else str(after)}
+
+
+def site_ch(ch):
+    """The chapter whose castles, villages and tiles a chapter has: a new chapter has its template's."""
+    import fe4newchapter as NCH
+    while ch >= NCH.FIRST_NEW and ch in NCH.LIKE:
+        ch = NCH.LIKE[ch]
+    return ch
+
+
 def chapter_terrain(ch):
     """{metatile: terrain} from map_terrain.csv for chapter ch (all 1024 when the table is there)."""
+    ch = site_ch(ch)
     p = project()
     t = p.table('map_terrain') if p else None
     if t is None:
@@ -7073,6 +7153,135 @@ def api_arrival(b, q):
     return {'ok': True, 'when': words, 'lists': ops.get('_lists', [])}
 
 
+def api_newchapter(b, q):
+    """Add a new chapter (12-17) as one undo step: a copy of a second-generation chapter ("like", 6-10), played
+    after the chapter "after" (6-10 or another new chapter).  It gets its own events file (with its own copies
+    of the deploy lists its scripts bring in), its own map and its own songs; the scenes, castles and armies are
+    the ones of the chapter it copies.  {name, after, like} or delete the newest one: {delete: chapter}."""
+    import fe4newchapter as NCH
+    p = need_project()
+    rom = rom_data()
+    if rom is None:
+        raise ValueError('Choose your FE4 ROM on the Project page first.')
+    if p.table('new_chapters') is None:
+        NCH.export(os.path.join(p.path, NCH.FILE))
+    t = p.table('new_chapters')
+    have = sorted(int(r['chapter']) for r in t.rows if (r.get('chapter') or '').strip())
+    if 'delete' in b:
+        c = int(b['delete'])
+        if c not in have:
+            raise ValueError('Only chapters you added can be deleted.')
+        if c != max(have):
+            raise ValueError('Delete the newest added chapter first (new chapters are numbered without gaps).')
+        if any(int(r['after']) == c for r in t.rows):
+            raise ValueError('Another new chapter comes after this one; delete that one first.')
+        ops = []
+        name = next((f for f in p.evt_files() if f.startswith('ch%02d_' % c) and 'unused' not in f), None)
+        lists = set()
+        if name:
+            for line in p.evt(name).lines:
+                m = re.match(r'^\s*[0-9A-Fa-f]{6}:\s*4E ([0-9A-Fa-f]{2})\b', line)
+                if m:
+                    lists.add(int(m.group(1), 16))
+            ops.append(('file', 'events/' + name, p.file_text('events/' + name), None))
+        used_elsewhere = set()
+        for f in p.evt_files():
+            if f != name:
+                for line in p.evt(f).lines:
+                    for m in re.finditer(r'deploy list (\d+)', line):
+                        used_elsewhere.add(int(m.group(1)))
+        dt = p.table('deploy')
+        for k in reversed(range(len(dt.rows))):
+            n = _num(dt.rows[k]['index'].partition('.')[0], -1)
+            if n in lists and n not in used_elsewhere and n >= L.DEPLOY_LISTS:
+                ops.append(('rows', 'deploy', k, [dict(dt.rows[k])], []))
+        mf = next((f for f in p.map_files() if f.startswith('ch%02d_' % c)), None)
+        if mf:
+            ops.append(('file', 'maps/' + mf, p.file_text('maps/' + mf), None))
+        for tn, key in (('music', 'index'), ('map_sizes', 'chapter')):
+            tt = p.table(tn)
+            for k in reversed(range(len(tt.rows) if tt else 0)):
+                r = tt.rows[k]
+                if r.get(key) == str(c) and (tn != 'music' or r.get('table') in ('first', 'phase', 'opening')):
+                    ops.append(('rows', tn, k, [dict(r)], []))
+        k = next(i for i, r in enumerate(t.rows) if r.get('chapter') == str(c))
+        ops.append(('rows', 'new_chapters', k, [dict(t.rows[k])], []))
+        p.edit(ops)
+        sync_new_chapters(p)
+        return {'ok': True}
+
+    name = str(b.get('name', '')).strip()
+    if not name:
+        raise ValueError('Give the chapter a name.')
+    if len(name) > 40:
+        raise ValueError('Keep the name to 40 letters.')
+    like, after = int(b.get('like', -1)), int(b.get('after', -1))
+    if not 6 <= like <= 10:
+        raise ValueError('A new chapter starts as a copy of one of chapters 6-10 (the second generation).')
+    if not (6 <= after <= 10 or after in have):
+        raise ValueError('A new chapter comes after one of chapters 6-10 or another new chapter; '
+                         'the Final Chapter stays last and the first generation stays as it is.')
+    c = NCH.FIRST_NEW + len(have)
+    if c >= NCH.MAX_CHAPTERS:
+        raise ValueError(f'The game has room for {NCH.MAX_CHAPTERS - NCH.FIRST_NEW} new chapters, and they are all used.')
+    tname = next((f for f in p.evt_files() if f.startswith('ch%02d_' % like)), None)
+    if tname is None:
+        raise ValueError(f'Chapter {like} has no events file in this project.')
+    ops = [('rows', 'new_chapters', len(t.rows), [], [{'chapter': str(c), 'after': str(after), 'like': str(like),
+                                                       'name': name}])]
+    # events: the template's file, its deploy lists replaced by copies of them
+    lines = list(p.evt(tname).lines)
+    dt = p.table('deploy')
+    taken = set()
+    used = {_num(r['index'].partition('.')[0]) for r in dt.rows}
+    for f in p.evt_files():
+        for line in p.evt(f).lines:
+            for m in re.finditer(r'deploy list (\d+)', line):
+                used.add(int(m.group(1)))
+    copies = {}
+    new_rows = []
+    for i, line in enumerate(lines):
+        m = re.match(r'^(\s*[0-9A-Fa-f]{6}:\s*)4E ([0-9A-Fa-f]{2})(\b.*)$', line)
+        if not m:
+            continue
+        old = int(m.group(2), 16)
+        if old not in copies:
+            n = next((k for k in range(L.DEPLOY_LISTS, L.DEPLOY_LISTS_MAX) if k not in used and k not in taken), None)
+            if n is None:
+                raise ValueError('There are no free deploy lists left for the new chapter\'s units.')
+            taken.add(n)
+            copies[old] = n
+            for r in dt.rows:
+                lst, _, k = r['index'].partition('.')
+                if _num(lst, -1) == old:
+                    new_rows.append({**r, 'index': f'{n}.{k}'})
+        rest = re.sub(r'deploy list \d+', f'deploy list {copies[old]}', m.group(3))
+        lines[i] = f'{m.group(1)}4E {copies[old]:02X}{rest}'
+    if lines and lines[0].startswith('; FE4 events'):
+        lines[0] = f'; FE4 events - {name} (new chapter {c}, a copy of chapter {like})'
+    if new_rows:
+        ops.append(('rows', 'deploy', len(dt.rows), [], new_rows))
+    ops.append(('file', 'events/ch%02d_ch%02d.evt' % (c, c), None, '\n'.join(lines)))
+    # map: the template's as the project has it
+    m = p.map(like)
+    words = list(m.words) if m else fe4maps.load_map(rom, like)
+    csv_text = '\n'.join(','.join(str(v) for v in words[r:r + 64]) for r in range(0, len(words), 64)) + '\n'
+    ops.append(('file', 'maps/ch%02d_ch%02d.csv' % (c, c), None, csv_text))
+    # songs, and the map size if the project changed the template's
+    mt = p.table('music')
+    if mt is not None:
+        rows = [{**r, 'index': str(c), '_name': name} for r in mt.rows
+                if r.get('table') in ('first', 'phase', 'opening') and r.get('index') == str(like)]
+        ops.append(('rows', 'music', len(mt.rows), [], rows))
+    st = p.table('map_sizes')
+    if st is not None:
+        rows = [{**r, 'chapter': str(c), 'map': 'ch%02d' % c} for r in st.rows if r.get('chapter') == str(like)]
+        ops.append(('rows', 'map_sizes', len(st.rows), [], rows))
+    p.edit(ops)
+    sync_new_chapters(p)
+    return {'ok': True, 'ch': c, 'lists': {str(k): v for k, v in copies.items()}}
+
+
 def api_newclass(b, q):
     """Add a new class (72-79) as one undo step.  It starts as a copy of one of the game's classes ("like"):
     its stats, ranks and skills (classes.csv), its map sprite (map_sprites.csv), map battle figure
@@ -7244,7 +7453,7 @@ def api_newchar(b, q):
 API = {('GET', 'session'): api_session, ('GET', 'changes'): api_changes, ('POST', 'changesundo'): api_changes_undo,
        ('POST', 'restore'): api_restore, ('GET', 'searchindex'): api_searchindex, ('POST', 'ping'): api_ping, ('GET', 'table'): api_table,
        ('POST', 'tables'): api_tables, ('POST', 'set'): api_set, ('POST', 'undo'): api_undo,
-       ('GET', 'chaptitle'): api_chaptitle, ('POST', 'sites'): api_sites, ('POST', 'newchar'): api_newchar, ('POST', 'newclass'): api_newclass, ('POST', 'newarmy'): api_newarmy, ('POST', 'arrival'): api_arrival, ('GET', 'opening'): api_opening, ('POST', 'opening'): api_opening, ('POST', 'chaptitle'): api_chaptitle_set, ('GET', 'captions'): api_captions, ('GET', 'storypics'): api_storypics, ('GET', 'openings'): api_openings, ('POST', 'openings'): api_openings, ('POST', 'openingpic'): api_openingpic, ('POST', 'storypics'): api_storypics, ('POST', 'captions'): api_captions,
+       ('GET', 'chaptitle'): api_chaptitle, ('POST', 'sites'): api_sites, ('POST', 'newchar'): api_newchar, ('POST', 'newclass'): api_newclass, ('POST', 'newchapter'): api_newchapter, ('POST', 'newarmy'): api_newarmy, ('POST', 'arrival'): api_arrival, ('GET', 'opening'): api_opening, ('POST', 'opening'): api_opening, ('POST', 'chaptitle'): api_chaptitle_set, ('GET', 'captions'): api_captions, ('GET', 'storypics'): api_storypics, ('GET', 'openings'): api_openings, ('POST', 'openings'): api_openings, ('POST', 'openingpic'): api_openingpic, ('POST', 'storypics'): api_storypics, ('POST', 'captions'): api_captions,
        ('POST', 'redo'): api_redo, ('POST', 'save'): api_save, ('POST', 'open'): api_open,
        ('POST', 'rom'): api_set_rom, ('POST', 'new'): api_new_project, ('GET', 'job'): api_job,
        ('POST', 'build'): api_build, ('GET', 'battleanims'): api_battleanims, ('GET', 'battleinfo'): api_battleinfo,

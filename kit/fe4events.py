@@ -49,6 +49,16 @@ FREE_START, FREE_END = 0x700000, 0x7DD000   # empty banks $70-$7D (verified all 
 CHAPTERS = ['prologue', 'ch01', 'ch02', 'ch03', 'ch04', 'ch05', 'ch06', 'ch07', 'ch08',
             'ch09', 'ch10', 'endgame', 'ch12_unused']
 
+
+
+def chapter_file_name(ch, rom=None):
+    """prologue, ch01 .. endgame, then ch12, ch13 ... (ch12_unused in a ROM without new chapters)."""
+    import fe4newchapter as NCH
+    if ch < 12 or (ch == 12 and (rom is None or not NCH.installed(rom)) and 12 not in NCH.LIKE):
+        return CHAPTERS[ch]
+    return 'ch%02d' % ch
+
+
 # Names ending in '?' are inferred from argument patterns, not yet confirmed in-game.
 EV_NAMES = {
     0x00: 'BLOCK_END?', 0x01: 'COND_TURN_START', 0x02: 'COND_SEIZE', 0x03: 'COND_ROUT', 0x04: 'COND_TALK', 0x05: 'COND_ENTER_CASTLE', 0x07: 'COND_ARENA_WIN',
@@ -180,13 +190,17 @@ class Ctx:
 
     # ------------------------------------------------------------ locations
     def chapter_scripts(self):
+        """(chapter, name, [('init', addr), ('triggers', addr)]) for the 13 the game has (12 + a stub), or every
+        chapter of a ROM with new chapters (fe4newchapter: the table has moved and grown)."""
+        import fe4newchapter as NCH
         out = []
-        for ch in range(13):
-            a = CHAPTER_TABLE + 3 * ch
+        table = snes_to_file(NCH.event_table(self.rom))
+        for ch in range(13 if not NCH.installed(self.rom) else NCH.chapter_count(self.rom)):
+            a = table + 3 * ch
             fo = snes_to_file(self.rom[a] | self.rom[a + 1] << 8 | self.rom[a + 2] << 16)
             init = self.rom[fo + 2] | self.rom[fo + 3] << 8 | self.rom[fo + 4] << 16
             trig = self.rom[fo + 5] | self.rom[fo + 6] << 8 | self.rom[fo + 7] << 16
-            out.append((ch, CHAPTERS[ch], [('init', init), ('triggers', trig)]))
+            out.append((ch, chapter_file_name(ch, self.rom), [('init', init), ('triggers', trig)]))
         return out
 
     def scene_ptrs(self):
@@ -620,13 +634,19 @@ def apply_events(rom, evdir, space=None, far=None):
     space = space or L.BankSpace(rom)
     far = far or L.FreeSpace()
     placer = A.make_placer(space, lambda size: far.alloc(size + 1))
-    chapters = {(lab, st): (ch, i) for ch, _, scr in ctx.chapter_scripts() for i, (lab, st) in enumerate(scr)}
+    import fe4newchapter as NCH
+    new_chs = set(range(12, NCH.chapter_count(rom))) if NCH.installed(rom) else set()
+    chapters = {(lab, st): (ch, i) for ch, _, scr in ctx.chapter_scripts() for i, (lab, st) in enumerate(scr)
+                if ch not in new_chs}           # a new chapter's scripts start as its template's: by file name
+    ev_table = snes_to_file(NCH.event_table(rom))
     scenes = {p: sid for sid, p in enumerate(ctx.scene_ptrs())}
     scene_ptrs = ctx.scene_ptrs()
     symbols = place_new_messages(rom, evdir, far)
     for fn in sorted(os.listdir(evdir)):
         if not fn.endswith('.evt'):
             continue
+        if fn == 'ch12_ch12_unused.evt' and 12 in new_chs:
+            continue                    # the game's empty chapter-12 stub: a new chapter 12 has its own file
         path = os.path.join(evdir, fn)
         for blk in A.parse_blocks(path, symbols):
             st = blk['start']
@@ -643,14 +663,23 @@ def apply_events(rom, evdir, space=None, far=None):
                 vm, jumps = 'sc', A.jumps_sc
             else:
                 key = (blk['label'].split()[0], st)
-                if key not in chapters:
+                fm = re.match(r'ch(\d+)_', fn)
+                if fm and int(fm.group(1)) in new_chs:
+                    # a new chapter: its blocks are copies of its template's, always placed on their own
+                    i = {'init': 0, 'triggers': 1}.get(key[0])
+                    if i is None:
+                        raise SystemExit(f"{path}:{blk['line']}: a chapter's blocks are init and triggers")
+                    a = ev_table + 3 * int(fm.group(1))
+                    moved = snes_to_file(rom[a] | rom[a + 1] << 8 | rom[a + 2] << 16) + 2 + 3 * i
+                    orig = []
+                elif key not in chapters:
                     m = re.match(r'ch(\d+)', fn)
                     hit = [v for (lab, _), v in chapters.items()
                            if m and v[0] == int(m.group(1)) and lab == key[0]]
                     if len(hit) != 1:
                         raise SystemExit(f"{path}:{blk['line']}: {st:06X} is not the start of a chapter script")
                     ch, i = hit[0]
-                    a = CHAPTER_TABLE + 3 * ch
+                    a = ev_table + 3 * ch
                     moved = snes_to_file(rom[a] | rom[a + 1] << 8 | rom[a + 2] << 16) + 2 + 3 * i
                     orig = []
                 else:
@@ -677,7 +706,7 @@ def apply_events(rom, evdir, space=None, far=None):
                 t = SCENE_TABLE + 3 * sid
             else:
                 ch, i = chapters[(blk['label'].split()[0], st)]
-                a = CHAPTER_TABLE + 3 * ch
+                a = ev_table + 3 * ch
                 t = snes_to_file(rom[a] | rom[a + 1] << 8 | rom[a + 2] << 16) + 2 + 3 * i
             rom[t:t + 3] = new_start.to_bytes(3, 'little')
             _verify_block(rom, vm, new_start, blk, newaddrs, path)

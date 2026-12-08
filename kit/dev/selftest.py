@@ -164,6 +164,14 @@ def edits(rom, work):
                                                           for x in _csv(d, 'names.csv'))))
     check('edit: a new class', e_newclass)
 
+    # a new chapter: a copy of chapter 8 played after chapter 6, with its own deploy list for the enemy army
+    def e_newchapter():
+        r = S.api_newchapter({'name': 'The New Road', 'after': 6, 'like': 8}, {})
+        assert r['ch'] == 12 and r['lists'], r
+        expect.append(('new chapter 12 after 6, like 8', lambda d: [(x['chapter'], x['after'], x['like']) for x in
+                                                                     _csv(d, 'new_chapters.csv')] == [('12', '6', '8')]))
+    check('edit: a new chapter', e_newchapter)
+
     # map unit: add a new enemy
     def e_mapunit():
         r = S.api_mapunit({'op': 'add', 'ch': 0, 'x': 50, 'y': 12, 'list': 0, 'slot': 1, 'orders': 1,
@@ -395,6 +403,19 @@ def edits(rom, work):
         import fe4names
         assert fe4names.current_name(rom2, 576 + 72) == 'Raider'
     check('kept: the new class in the built ROM (the game\'s lookup, battle looks, kind, name)', newclass_kept)
+
+    def newchapter_kept():
+        import fe4newchapter as NCH
+        import fe4events as EV
+        import fe4maps as MP
+        NCH.LIKE.clear()
+        rom2 = open(out, 'rb').read()
+        assert NCH.order(rom2) == [0, 1, 2, 3, 4, 5, 6, 12, 7, 8, 9, 10, 11], NCH.order(rom2)
+        scr = {ch: dict(s) for ch, _, s in EV.Ctx(rom2).chapter_scripts()}
+        assert scr[12]['init'] != scr[8]['init'], 'chapter 12 has its own scripts'
+        assert MP.header(rom2, 12)['file'] != MP.header(rom2, 8)['file'], 'chapter 12 has its own map header'
+        assert MP.load_map(rom2, 12) == MP.load_map(rom2, 8), 'chapter 12 starts as chapter 8\'s map'
+    check('kept: the new chapter in the built ROM (order, own scripts and map header)', newchapter_kept)
 
     def rebuild_same():
         out2 = os.path.join(work, 'edit2.smc')

@@ -230,7 +230,7 @@ class ChapterGfx:
 
 # ---------------------------------------------------------------- project files
 def drawing_file(ch, k):
-    return f'maps/tiles/{M.MAP_NAMES[ch]}/t{k:03d}.png'
+    return f'maps/tiles/{M.name(ch)}/t{k:03d}.png'
 
 
 def rgba_from_png(data):
@@ -298,7 +298,7 @@ def load_chapters(rom, terrain, drawings, upto=M.MAP_COUNT - 1):
 
 
 def project_drawings(proj, ch):
-    d = os.path.join(proj, 'maps', 'tiles', M.MAP_NAMES[ch])
+    d = os.path.join(proj, 'maps', 'tiles', M.name(ch))
     out = {}
     if os.path.isdir(d):
         for f in os.listdir(d):
@@ -335,7 +335,7 @@ def apply(rom, proj, far):
     try:
         gfx = load_chapters(clean, {ch: t for ch, t in terr.items() if ch not in sets}, drawings)
     except ValueError as e:
-        raise SystemExit(f'maps/tiles/{M.MAP_NAMES[getattr(e, "ch", 0)]}: {e}')
+        raise SystemExit(f'maps/tiles/{M.name(getattr(e, "ch", 0))}: {e}')
     for ch, data in sets.items():
         try:
             tset, _ = MS.converted(proj, ch, data, clean, MS.project_words(proj, clean, ch))

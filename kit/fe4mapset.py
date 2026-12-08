@@ -51,7 +51,7 @@ CODE_BANKS = (0xB3, 0x90, 0x8E, 0x89, 0x88, 0xAE, 0x83, 0x81)
 
 
 def atlas_file(ch):
-    return f'{FOLDER}/{M.MAP_NAMES[ch]}.png'
+    return f'{FOLDER}/{M.name(ch)}.png'
 
 
 def project_chapters(proj):
@@ -66,7 +66,7 @@ def project_chapters(proj):
 
 def project_words(proj, rom, ch):
     """The chapter's map as the project has it (maps/chNN_name.csv), else the game's."""
-    p = os.path.join(proj, 'maps', 'ch%02d_%s.csv' % (ch, M.MAP_NAMES[ch]))
+    p = os.path.join(proj, 'maps', 'ch%02d_%s.csv' % (ch, M.name(ch)))
     if os.path.exists(p):
         try:
             return M.read_csv(p)
@@ -460,7 +460,7 @@ def converted(proj, ch, data, rom, words=None):
     cp = None
     if proj:
         cdir = os.path.join(proj, *FOLDER.split('/'), '.cache')
-        cp = os.path.join(cdir, f'{M.MAP_NAMES[ch]}-{h}.json')
+        cp = os.path.join(cdir, f'{M.name(ch)}-{h}.json')
         if os.path.exists(cp):
             try:
                 d = json.load(open(cp))
@@ -476,7 +476,7 @@ def converted(proj, ch, data, rom, words=None):
         try:
             os.makedirs(os.path.dirname(cp), exist_ok=True)
             for f in os.listdir(os.path.dirname(cp)):
-                if f.startswith(M.MAP_NAMES[ch] + '-'):
+                if f.startswith(M.name(ch) + '-'):
                     os.remove(os.path.join(os.path.dirname(cp), f))
             s = got[0]
             json.dump({'set': {'words': s['words'], 'shared': s['shared'].hex(), 'ctiles': s['ctiles'].hex(),
@@ -613,7 +613,7 @@ def draw_tile(atlas_data, k, rgba16):
 
 
 # ---------------------------------------------------------------- the build
-def _code(org, table_entries):
+def _code(org, table_entries, alias=None):
     """The loader routine at org: two entries (from $88:80C9 and $88:8252), the chapter table, the
     game's own 32 bytes as the default, then the custom chapters' versions."""
     out = bytearray()
@@ -622,7 +622,10 @@ def _code(org, table_entries):
     for back in BACK:
         entries.append(org + len(out))
         e = bytearray()
-        e += bytes([0xAF]) + CHAPTER.to_bytes(3, 'little')          # LDA $000D6A
+        if alias is not None:                                        # new chapters show their template's
+            e += bytes([0x22]) + alias.to_bytes(3, 'little')         # JSL alias (fe4newchapter)
+        else:
+            e += bytes([0xAF]) + CHAPTER.to_bytes(3, 'little')      # LDA $000D6A
         e += bytes([0x29, 0xFF, 0x00])                               # AND #$00FF
         e += bytes([0xC9, M.MAP_COUNT, 0x00])                        # CMP #12
         e += bytes([0x90, 0x03])                                     # BCC +3
@@ -694,7 +697,8 @@ def apply(rom, proj, far, space):
             break
     if org is None:
         raise SystemExit('map tile sets: no room for the loader in banks ' + ', '.join('$%02X' % b for b in CODE_BANKS))
-    code, entries = _code(org, table)
+    import fe4newchapter as NCH
+    code, entries = _code(org, table, NCH.alias_routine(rom))
     rom[_fo(org):_fo(org) + len(code)] = code
     for site, e in zip(SITES, entries):
         rom[site:site + 4] = bytes([0x5C]) + e.to_bytes(3, 'little')

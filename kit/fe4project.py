@@ -309,6 +309,29 @@ class Project:
         self._record([op])
         return [op]
 
+    def file_text(self, rel):
+        path = os.path.join(self.path, *rel.split('/'))
+        if not os.path.exists(path):
+            return None
+        with open(path, encoding='utf-8') as f:
+            return f.read()
+
+    def write_file(self, rel, text):
+        """Write (or with None remove) a whole project text file and forget what was loaded from it."""
+        path = os.path.join(self.path, *rel.split('/'))
+        name = rel.split('/')[-1]
+        self.evts.pop(name, None)
+        m = re.match(r'maps/ch(\d+)_[^/]*\.csv$', rel)
+        if m:
+            self.maps.pop(int(m.group(1)), None)
+        if text is None:
+            if os.path.exists(path):
+                os.remove(path)
+        else:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w', encoding='utf-8', newline='\n') as f:
+                f.write(text)
+
     def _files(self):
         return (list(self.tables.values()) + list(self.maps.values()) + list(self.evts.values())
                 + ([self._dialogue] if self._dialogue else []) + list(self.blobs.values()))
@@ -360,6 +383,9 @@ class Project:
         elif op[0] == 'blob':
             _, rel, old, new = op
             self.blob(rel).data = old if back else new
+        elif op[0] == 'file':                  # ('file', rel, old text or None, new text or None): a whole
+            _, rel, old, new = op               # events/*.evt or maps/*.csv made or removed (written at once)
+            self.write_file(rel, old if back else new)
         elif op[0] in ('msgadd', 'msgdel'):
             _, key, where, text = op
             d = self.dialogue()

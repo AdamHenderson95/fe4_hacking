@@ -201,6 +201,27 @@ function png(w, h, f) {
   await p.screenshot({ path: `${shots}/newclass.png` });
   await p.click('.sheet button:has-text("Delete")'); await p.waitForTimeout(2500);
   if (await p.$('.roster .list button:has-text("Reaver")')) problems.push('New class: Delete left it in the list');
+  // a new chapter: add a copy of chapter 8 after chapter 6, see it on Maps, then delete it
+  where = 'New chapter';
+  await p.evaluate(t => { location.hash = t + '/events'; }, token); await p.waitForTimeout(3000);
+  await p.click('.evside button:has-text("Chapters…")'); await p.waitForTimeout(1200);
+  await p.fill('.modal.chdlg input', 'The New Road');
+  await p.selectOption('.modal.chdlg select[aria-label="Comes after"]', '6');
+  await p.selectOption('.modal.chdlg select[aria-label="Starts as a copy of"]', '8');
+  await p.click('.modal.chdlg .btn-gilt'); await p.waitForTimeout(2500);
+  const order = await p.$$eval('.modal.chdlg .chorder li', ls => ls.map(l => l.textContent));
+  if (!(order[7] || '').startsWith('The New Road')) problems.push('New chapter: not after chapter 6 in the order: ' + order.join(' | '));
+  await p.screenshot({ path: `${shots}/newchapter_dialog.png` });
+  await p.click('.modal.chdlg button:has-text("Close")'); await p.waitForTimeout(1500);
+  await p.evaluate(t => { location.hash = t + '/maps'; }, token); await p.waitForTimeout(2500);
+  await p.selectOption('.mtools select[aria-label="Chapter"]', '12').catch(() => problems.push('New chapter: not on the Maps page'));
+  await p.waitForTimeout(4000);
+  if (!/copy of Chapter 8/.test(await p.textContent('.mnewch').catch(() => ''))) problems.push('New chapter: no note on its map');
+  await p.screenshot({ path: `${shots}/newchapter_map.png` });
+  await p.click('.mtools button:has-text("Chapters…")'); await p.waitForTimeout(1200);
+  await p.click('.modal.chdlg .chorder button:has-text("Delete")'); await p.waitForTimeout(2500);
+  if ((await p.$$('.modal.chdlg .chorder li.isnew')).length) problems.push('New chapter: Delete left it');
+  await p.click('.modal.chdlg button:has-text("Close")'); await p.waitForTimeout(1500);
   // search (Ctrl+K): a character, then a link to their class, Back and Forward
   where = 'search';
   await p.keyboard.press('Control+k'); await p.waitForTimeout(400);

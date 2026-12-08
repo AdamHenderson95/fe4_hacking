@@ -479,3 +479,58 @@ export function unfoldHints(root) {
   }
   for (const el of root.querySelectorAll('.hint[data-folded]')) delete el.dataset.folded;
 }
+
+// ------------------------------------------------------------------ chapters (2.5)
+// The play order with the chapters a project added, a form for a new one, and Delete for the newest.
+// A new chapter starts as a copy of one of chapters 6-10 and is played after the chapter chosen.
+export async function openChapters(onDone) {
+  document.querySelector('.modal.chdlg')?.remove();
+  const box = h('div', { class: 'modal-box' });
+  const modal = h('div', { class: 'modal chdlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Chapters' }, box);
+  const close = () => { modal.remove(); };
+  modal.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  modal.addEventListener('click', e => { if (e.target === modal) close(); });
+  document.body.append(modal);
+  async function draw() {
+    const { chapters } = await api('chapters');
+    const added = chapters.filter(c => c.new);
+    const newest = added.length ? Math.max(...added.map(c => c.ch)) : null;
+    const game = chapters.filter(c => c.ch >= 6 && c.ch <= 10);
+    const name = h('input', { class: 'in', maxlength: 40, 'aria-label': 'Name', placeholder: 'e.g. The Road to Grannvale' });
+    const after = h('select', { class: 'in', 'aria-label': 'Comes after' },
+      chapters.filter(c => (c.ch >= 6 && c.ch <= 10) || c.new).map(c => h('option', { value: c.ch }, c.title.split(':')[0] + (c.new ? ` (${c.title})` : ''))));
+    const like = h('select', { class: 'in', 'aria-label': 'Starts as a copy of' }, game.map(c => h('option', { value: c.ch }, c.title)));
+    const add = h('button', { class: 'btn btn-gilt' }, 'Add chapter');
+    const full = added.length >= 6;
+    add.disabled = full;
+    add.onclick = async () => {
+      add.disabled = true;
+      try {
+        const r = await api('newchapter', { name: name.value.trim(), after: Number(after.value), like: Number(like.value) });
+        await refreshSession();
+        toast(`${name.value.trim()} added as chapter ${r.ch} (Ctrl+Z undoes it)`);
+        await draw();
+        onDone?.(r.ch);
+      } catch (e) { toast(e.message, true); add.disabled = full; }
+    };
+    name.addEventListener('keydown', e => { if (e.key === 'Enter') add.click(); });
+    box.replaceChildren(
+      h('h2', {}, 'Chapters'),
+      h('p', { class: 'hint' }, 'The order the game plays them in. A new chapter starts as a copy of one of chapters 6-10, with its own events, map, units and songs; its castles, villages and map tiles are those of the chapter it copies. New chapters go in the second generation, before the Final Chapter.'),
+      h('ol', { class: 'chorder' }, chapters.map(c => h('li', { class: c.new ? 'isnew' : '' },
+        h('span', {}, c.title), c.new ? h('span', { class: 'chtag' }, 'new') : null,
+        c.ch === newest ? h('button', { class: 'btn btn-line btn-small', title: 'Delete this chapter (its events, map and its own deploy lists)', onclick: async () => {
+          try { await api('newchapter', { delete: c.ch }); await refreshSession(); toast(`${c.title} deleted (Ctrl+Z brings it back)`); await draw(); onDone?.(null); }
+          catch (e) { toast(e.message, true); }
+        } }, 'Delete') : null))),
+      h('h3', {}, 'New chapter'),
+      full ? h('p', { class: 'note' }, 'The game has room for 6 new chapters, and they are all used.') :
+        h('div', { class: 'itgrid wide' },
+          h('label', { class: 'lbl' }, h('span', {}, 'Name'), name),
+          h('label', { class: 'lbl' }, h('span', {}, 'Comes after'), after),
+          h('label', { class: 'lbl' }, h('span', {}, 'Starts as a copy of'), like)),
+      h('div', { class: 'modal-actions' }, h('button', { class: 'btn btn-line', onclick: close }, 'Close'), full ? null : add));
+    if (!full) name.focus();
+  }
+  await draw();
+}

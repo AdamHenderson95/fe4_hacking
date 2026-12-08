@@ -50,10 +50,12 @@ def gen1_ids(rom):
 def apply(rom, chapter, marry='', single='', ending=False):
     """Change rom (a bytearray, no copier header) so New Game reaches `chapter` (0-11).
     Returns a sentence for the person about what New Game does now."""
+    import fe4newchapter
+    last = fe4newchapter.chapter_count(rom) - 1
     if ending:
         chapter = 11
-    if not 0 <= chapter <= 11:
-        raise ValueError('Chapter is 0 (Prologue) to 11 (Final Chapter).')
+    if not 0 <= chapter <= last:
+        raise ValueError(f'Chapter is 0 (Prologue) to {last} ({"Final Chapter" if last == 11 else "your last new chapter"}).')
     if chapter == 0:
         return 'New Game starts the Prologue as usual.'
     if rom[CHAPTER_LOAD:CHAPTER_LOAD + 7] != bytes.fromhex('ad6a0d2228c586') or \
@@ -80,7 +82,15 @@ def apply(rom, chapter, marry='', single='', ending=False):
         pairs.pop(uid(t), None)
     gen2 = chapter >= 6
     first = 6 if gen2 else 0                    # the chapter New Game opens
-    skip_from = 6 if chapter >= 9 else 0 if not gen2 else None
+    seq = fe4newchapter.order(rom)              # the order chapters are played in (new chapters change it)
+    src = fe4newchapter.source(rom, chapter)    # a new chapter is reached like the chapter it copies
+    if 9 <= src <= 11:                          # chapters 6 .. the one before end at once (the army carries on)
+        skipped = seq[seq.index(6):seq.index(chapter)]
+    elif not gen2:
+        skipped = seq[:seq.index(chapter)]
+    else:                                       # chapters 6-8 (and copies of them) open directly
+        skipped = []
+    skip_from = skipped[0] if skipped else None
     # free space for the stub: zero bytes just below the kit's code area
     org = next((x for x in range(0x7DCC00, 0x7D0000, -0x100) if not any(rom[x:x + 0x600])), None)
     if org is None:
@@ -143,12 +153,15 @@ def apply(rom, chapter, marry='', single='', ending=False):
     s.op('plb')
     s.op('plp')
     s.op('rtl')
-    s.label('clear')                            # the Save Game screen's end ($91:D921): chapters skip_from ..
-    s.op('lda', 'abs', 0x0D6A)                  # N-1 count as cleared (the map's start clears the flag
-    s.op('cmp', 'long', 'from')                 # $78 set), so $81:B301 opens the next chapter
-    s.op('bcc', 'rel', 'cl1')
-    s.op('cmp', 'long', 'target')
-    s.op('bcs', 'rel', 'cl1')
+    s.label('clear')                            # the Save Game screen's end ($91:D921): the skipped chapters
+    s.op('phx')                                 # count as cleared (the map's start clears the flag $78
+    s.op('lda', 'abs', 0x0D6A)                  # set), so $81:B301 opens the next chapter
+    s.op('and', '#', 0xFF)
+    s.op('tax')
+    s.op('lda', 'long,x', 'skipset')
+    s.op('plx')
+    s.op('and', '#', 0xFF)
+    s.op('beq', 'rel', 'cl1')
     s.op('stz', 'abs', 0x0508)                  # the map's phase start set it ($81:A97F): songs wait on it
     s.op('lda', '#', 0x0400)
     s.op('bra', 'rel', 'cl2')
@@ -158,27 +171,30 @@ def apply(rom, chapter, marry='', single='', ending=False):
     s.op('bit', '#', 0x0400)
     s.op('rtl')
     s.label('mapflag')                          # $81:A97C (map start): $0508 = 1 makes songs wait for the
-    s.op('lda', 'abs', 0x0D6A)                  # map's first phase. A skipped chapter never gets there,
-    s.op('cmp', 'long', 'from')                 # and its Save Game screen ignores input while a song
-    s.op('bcc', 'rel', 'mf1')                   # waits ($91:D864), so it is left at 0 there
-    s.op('cmp', 'long', 'target')
-    s.op('bcs', 'rel', 'mf1')
+    s.op('phx')                                 # map's first phase. A skipped chapter never gets there,
+    s.op('lda', 'abs', 0x0D6A)                  # and its Save Game screen ignores input while a song
+    s.op('and', '#', 0xFF)                      # waits ($91:D864), so it is left at 0 there
+    s.op('tax')
+    s.op('lda', 'long,x', 'skipset')
+    s.op('plx')
+    s.op('and', '#', 0xFF)
+    s.op('beq', 'rel', 'mf1')
     s.op('rtl')
     s.label('mf1')
     s.op('lda', '#', 1)
     s.op('sta', 'abs', 0x0508)
     s.op('rtl')
-    s.label('from')                             # data: the first chapter that ends at once
-    s.data([skip_from if skip_from is not None else 0xFF, 0])
+    s.label('skipset')                          # data: 1 for each chapter that ends at once
+    s.data([1 if c in skipped else 0 for c in range(32)])
     s.label('target')                           # data: the chapter asked for
     s.data([chapter, 0])
     s.label('chapter')                          # data: the chapter New Game opens
     s.data([chapter, 0])
     code = s.assemble()
     if skip_from is not None:   # open `first`; chapters skip_from .. N-1 end right after their opening
-        hdrs = snes_to_file(CHAPTER_HEADERS)
+        hdrs = snes_to_file(fe4newchapter.event_table(rom))
         spot = org + len(code) + 0x10
-        for ch in range(skip_from, chapter):
+        for ch in skipped:
             hf = snes_to_file(int.from_bytes(rom[hdrs + 3 * ch:hdrs + 3 * ch + 3], 'little'))
             of = snes_to_file(int.from_bytes(rom[hf + 2:hf + 5], 'little'))
             # the opening script ends by running the opening scene ($30 FF lo hi) and FF FF: a copy of
@@ -194,7 +210,7 @@ def apply(rom, chapter, marry='', single='', ending=False):
             if spot > org + 0x600:
                 raise ValueError('There is no room for the test start.')
             # no map-start song: its upload would wait for the map, and the Save Game screen for it
-            fs = snes_to_file(MAP_SONGS) + 2 * ch
+            fs = snes_to_file(fe4newchapter.word_table(rom, 'first_song')) + 2 * ch
             rom[fs:fs + 2] = b'\0\0'
         code = code[:-2] + bytes([first, 0])        # New Game opens `first`
     if ending:              # the Final Chapter's opening scene (398) goes on to scene 412 (the ending)

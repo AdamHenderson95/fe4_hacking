@@ -1,6 +1,6 @@
 # fe4kit: FE4 hacking toolkit (Project Naga ROM)
 
-**Builder of the Holy War 2.4** (1.0 was the first public release; test
+**Builder of the Holy War 2.5** (1.0 was the first public release; test
 builds were numbered up to v57, and the "kit vNN" notes below refer to those).
 1.1 added right-click cards on the Maps page for placing units, reinforcements
 and events, danger zones, and testing a chapter in the PC port. 1.2 adds what
@@ -31,7 +31,9 @@ on the sidebar, a strip on the page), adds ▶ Play this chapter on Events and
 ▶ Watch it in the game on Openings, fills empty panes with goals and the last
 things you opened, and shows new users around once. 2.4 adds **new classes**
 (up to 8, each starting as a copy of one of the game's) and shows what every
-enemy's stats will be, worked out the way the game does it. Free software
+enemy's stats will be, worked out the way the game does it. 2.5 adds **new
+chapters** (up to 6, played in the second generation before the Final
+Chapter). Free software
 under the MIT license (`licenses/`).
 
 Make hacks and randomized games of Fire Emblem: Genealogy of the Holy War
@@ -1440,6 +1442,26 @@ Prologue" also swaps them into Sigurd's army and the Prologue's opening group.
 Verified: a new Cavalier in Arden's place started in Sigurd's army and played
 two turns. Like new children, the name can be blank in unit lists that have
 no room left for drawn names.
+
+**New chapters (2.5).** The game has 12 chapters; a hack can add 6 more
+(numbered 12-17). **Chapters…** on the Events page or the Maps page (or
+"Chapters" in Ctrl+K) shows the order the game plays them in and adds one: give
+it a name, the chapter it comes after (6-10, or another new chapter) and the
+chapter it starts as a copy of (6-10). The new chapter gets its own events file
+(`events/ch12_ch12.evt`, its scripts copied from the template, with its own
+copies of the deploy lists those scripts bring in), its own map
+(`maps/ch12_ch12.csv`), its own songs and map size; paint its map, place its
+units, add events and test it with **▶ Test this chapter** like any other.
+Its castles, villages, armies, scenes, map tiles and title card are the
+template's (change those on the template; a new chapter's own title card is not
+there yet). In the project, `new_chapters.csv` lists them (`chapter,after,like,
+name`). New chapters go in the second generation because the game treats every
+chapter from 6 on as the second generation, and before the Final Chapter because
+the ending follows it. Only the newest can be deleted. How the game is changed:
+ROM_MAP.md, "Everything the game looks up by chapter number". Verified in the
+emulator: a copy of chapter 8 plays exactly as chapter 8; a copy of chapter 9 put
+after chapter 6 opens from chapter 6's Save Game screen; an edited copy shows its
+own map and its own units.
 
 **New classes (2.4).** The game has 72 classes; a hack can add 8 more
 (72-79). **+ New class** on the Classes page asks for a name and a class to

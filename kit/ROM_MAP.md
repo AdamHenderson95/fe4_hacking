@@ -1802,6 +1802,41 @@ Verified in lsrun (chapter 1's narration edited, shown in game):
 - The kit decodes them with the scene decoder (where `narrNN`), so `58` messages are in dialogue.txt and their
   pointers are moved like any other message's when the text grows.
 
+### Everything the game looks up by chapter number, and new chapters 12–17 (editor 2.5, V)
+
+`$0D6A` is the chapter (0 Prologue … 11 Final Chapter). Its readers (69 static, checked with an lsrun read
+watch over New Game → Prologue → chapter 1 → chapter 2):
+
+| What | Where | Readers |
+|------|-------|---------|
+| next chapter | `$81:B30C INC $0D6A` (from `$81:B301`, the Save Game screen's end) | — |
+| event header (`[chapter word][opening ptr24][triggers ptr24]`) | `$86:C739`, 13 × ptr24 (the 13th, chapter 12, is an empty stub) | `$86:C4CC/C4D2`, `$86:C511/C518` |
+| chapter info (castles, villages, shops, arena) | `$86:C760`, 12 × ptr24 | `$86:C534/C53A` |
+| map header (27 bytes) | `$88:9FC3`, 12 × ptr24 | `$88:9271/9277`, `$88:930E/9314` |
+| first-phase song / your-phase song / world-map song | `$81:AB0E` / `$81:AA4D` / `$91:F7B7`, words | `$81:AB06`, `$81:AA10`, `$91:F7AD` |
+| frames the world map shows before a chapter | `$91:F872`, words (`$91:F838` every frame) | `$91:F842` |
+| narration | `$8D:FC56`, words in bank `$8D` (entry 0 past 17) | `$91:D6AD` |
+| turns taken | `$0D93` + 2 × chapter (12 words; `$0DAB` is used for something else) | `$81:B2D4` |
+| title card | `$80:F3F5 CMP #$000C` (hangs past 11), `JSR ($F413,X)`: 12 DMA routines | — |
+| name on the save screen | `$80:DB0C`, `$80:DB74` 12 × ptr24 | — |
+| world-map highlight | `$91:AB91` (`CMP #$000C`, other path past 11) | — |
+| gen-2 rules | about 20 `CMP #$0006` (chapter ≥ 6 = second generation), `== 6` the transition | — |
+| ending | `$81:B2AF`/`B2E7`, `$84:B936` (`== 11`): no Save Game screen, the ending follows | — |
+
+**New chapters** (`fe4newchapter.py`, `new_chapters.csv`: chapter, after, like, name): numbered 12–17, each a copy
+of a second-generation chapter (6–10) and played after chapter 6–10 or another new chapter, so the gen-2 checks
+hold and the Final Chapter stays last. The build moves the event header, chapter info and map header tables and
+the five word tables to free space with an entry per chapter (each new chapter gets its own event header with its
+own chapter word, and its own map header), replaces `$81:B30C` with a JSL to a byte table "the chapter after
+each", skips the turn record for new chapters (`$81:B2CC`), and points the title card, save-screen name and
+world-map highlight at the template chapter (`$80:F3F5`, `$80:DB0C`, `$80:DACB`; the kit's tile-set loader asks
+the same routine). After the tile changes a new chapter's map header takes its template's tiles, palettes and
+terrain (`sync_graphics`). The editor gives it its own events file (its own copies of the deploy lists its
+scripts bring in with `4E`), map, songs and map size; scenes, castles, villages and armies are the template's.
+Verified in lsrun: chapter 12 = copy of 8 opened directly gives the same frames as chapter 8; a copy of 9 after
+chapter 6 is reached from chapter 6's Save Game screen through the hook; an edited copy shows its own map with its
+own deploy list (32 units, the same as chapter 8's) and scripts in bank `$86`'s tail.
+
 ### Game over (editor 1.4)
 
 Verified in lsrun (a Prologue soldier set as "must survive", and Sigurd at 1 HP):

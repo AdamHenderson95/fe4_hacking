@@ -15,7 +15,7 @@ import { skillsPage } from './pages/skills.js';
 import { lovePage } from './pages/love.js';
 import { soonPage } from './pages/soon.js';
 import { musicPage } from './pages/music.js';
-import { openSearch, openChanges, reloadChanges, openMore, openGuide, guideButton, scheduleCheck, drawFindings, startTour, foldHints, unfoldHints } from './shell.js';
+import { openSearch, openChanges, reloadChanges, openMore, openGuide, guideButton, scheduleCheck, drawFindings, startTour, foldHints, unfoldHints, openChapters } from './shell.js';
 import { startPage } from './pages/start.js';
 import { balancePage } from './pages/balance.js';
 
@@ -292,6 +292,7 @@ export const ACTIONS = {
   helpOn: { label: 'Short help: first sentences only', run: () => setSetting('shorthelp', true), when: () => !app.session?.shorthelp },
   helpOff: { label: 'Show help in full', run: () => setSetting('shorthelp', false), when: () => app.session?.shorthelp },
   tour: { label: 'Show me around the editor', run: () => { go('start'); setTimeout(startTour, 900); }, when: hasProject },
+  chapters: { label: 'Chapters: the play order, new chapters', run: () => openChapters(ch => { if (ch !== undefined) rerender(); }), when: hasProject },
   check: { label: 'Check my hack', run: () => checkHack(), when: hasProject },
   build: { label: 'Build ROM', run: () => build(), when: hasProject },
   ips: { label: 'Create IPS patch', run: () => ipsPatch(), when: hasProject },

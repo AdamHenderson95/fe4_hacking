@@ -40,6 +40,7 @@ import fe4names as NM
 import fe4skills as SK
 import fe4gen2 as G2
 import fe4newclass as NC
+import fe4newchapter as NCH
 
 NEW_CLASSES = {}      # {new class: template} of the project being built
 BATTLE_GAME_ROWS = None   # battle-look rows before new classes added theirs
@@ -74,6 +75,7 @@ def extract(rom_path, proj):
     if L.sha1(rom) != L.EXPECTED_SHA1:
         print('warning: ROM hash differs from the one this map was built on; offsets may not match')
     os.makedirs(proj, exist_ok=True)
+    NCH.set_project([])                 # what the ROM itself has, not an open project's new chapters
     SK.set_maps(rom)
     SK.export(rom, os.path.join(proj, 'skills.csv'))
     cnames, inames = L.class_names(rom), L.item_names(rom)
@@ -104,6 +106,7 @@ def extract(rom_path, proj):
             w.writerow([i, t, inames[t] if t < len(inames) else '?'])
     print('wrote', path)
     NC.export(os.path.join(proj, NC.FILE))
+    NCH.export(os.path.join(proj, NCH.FILE), rom)
     EV.dump(rom_path, os.path.join(proj, 'events'))
     MP.export(rom, os.path.join(proj, 'maps'))
     LOC.export(rom, os.path.join(proj, 'locations.csv'))
@@ -309,7 +312,10 @@ def apply_project(rom, proj, space=None, far=None):
     NEW_CLASSES = NC.read(proj)
     global BATTLE_GAME_ROWS
     BATTLE_GAME_ROWS = NC.battle_table(rom)[1]
-    changes += len(NC.add(rom, NEW_CLASSES, space, far, NC.battle_rows(proj, BATTLE_GAME_ROWS)))     # before the tables: classes.csv may fill their rows in
+    changes += len(NC.add(rom, NEW_CLASSES, space, far, NC.battle_rows(proj, BATTLE_GAME_ROWS)))  # before the tables
+    new_chapters = NCH.read(proj)
+    NCH.set_project(new_chapters)
+    changes += len(NCH.add(rom, new_chapters, far))           # before events and maps: they fill the new ones in
     added = _add_units(rom, proj, space)
     changes += len(added)
     for tname, (rows_fn, fields) in L.TABLES.items():
@@ -422,6 +428,7 @@ def build(rom_path, proj, out_path, ips=None, hover=False, msu=False):
     n += MP.apply_maps(rom, os.path.join(proj, 'maps'), far)
     n += MT.apply(rom, proj, far)
     n += MS.apply(rom, proj, far, space)              # after MT: custom tile sets (palettes, raw blocks, loader)
+    n += NCH.sync_graphics(rom)                       # new chapters: their template's tiles as they are now
     n += MP.apply_sizes(rom, proj)                    # last: the others compare sizes with the ROM's
     n += GFX.apply_portraits(rom, os.path.join(proj, 'portraits'), far)
     n += TITLE.apply(rom, proj, far, space)

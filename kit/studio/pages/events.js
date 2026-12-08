@@ -1,7 +1,7 @@
 // Events & dialogue: each chapter's script as "when … then …" cards, and conversations as speech
 // bubbles with portraits, measured with the game's own glyph widths.
-import { api, h, app, toast, refreshSession, loadTables, go, registerOpener, here, link, watchJob } from '../app.js';
-import { emptyHelp } from '../shell.js';
+import { api, h, app, toast, refreshSession, loadTables, go, registerOpener, here, link, watchJob, rerender } from '../app.js';
+import { emptyHelp, openChapters } from '../shell.js';
 import { setMapChapter } from './maps.js';
 import { pickArea, areaPreview, forgetMaps } from './mappick.js';
 
@@ -59,8 +59,9 @@ export async function eventsPage(root) {
   const tlBtn = h('button', { class: 'btn btn-line evtl-btn', title: 'The whole chapter in order: opening, turns, what happens when, and how it ends', 'aria-pressed': String(st.view === 'timeline'),
     onclick: () => { st.view = st.view === 'timeline' ? 'event' : 'timeline'; tlBtn.setAttribute('aria-pressed', String(st.view === 'timeline')); drawDetail(); } }, 'Chapter timeline');
   const detail = h('div', { class: 'evdetail' });
+  const chBtn = h('button', { class: 'btn btn-line', title: 'The chapters in the order they are played, and new chapters', onclick: () => openChapters(ch => { if (ch !== undefined) { if (ch !== null) st.ch = ch; rerender(); } }) }, 'Chapters…');
   root.append(h('div', { class: 'evedit' },
-    h('div', { class: 'evside' }, h('div', { class: 'evside-tools' }, h('div', { class: 'evside-row' }, chapterSel, newBtn), h('div', { class: 'evside-row' }, tlBtn, playBtn), search, filters), list),
+    h('div', { class: 'evside' }, h('div', { class: 'evside-tools' }, h('div', { class: 'evside-row' }, chapterSel, newBtn), h('div', { class: 'evside-row' }, chBtn), h('div', { class: 'evside-row' }, tlBtn, playBtn), search, filters), list),
     detail));
 
   chapterSel.onchange = () => { st.ch = Number(chapterSel.value); st.sel = null; st.q = ''; search.value = ''; load(); };

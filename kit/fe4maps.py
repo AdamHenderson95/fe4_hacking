@@ -35,8 +35,25 @@ def _p24(rom, fo):
     return rom[fo] | rom[fo + 1] << 8 | rom[fo + 2] << 16
 
 
+def count(rom):
+    """12, or more with new chapters (fe4newchapter; in the editor, the open project's)."""
+    import fe4newchapter as NCH
+    return NCH.count(rom)
+
+
+def name(ch):
+    return MAP_NAMES[ch] if ch < MAP_COUNT else 'ch%02d' % ch
+
+
+def file_name(ch):
+    return 'ch%02d_%s' % (ch, name(ch))
+
+
 def header(rom, ch):
-    h = snes_to_file(_p24(rom, HEADER_TABLE + 3 * ch))
+    """A chapter's map header.  A new chapter the ROM doesn't have yet (the editor's clean ROM) reads the
+    chapter it copies."""
+    import fe4newchapter as NCH
+    h = snes_to_file(_p24(rom, snes_to_file(NCH.map_table(rom)) + 3 * NCH.rom_ch(rom, ch)))
     return {'file': h, 'map': _p24(rom, h), 'meta': _p24(rom, h + 3), 'tiles': _p24(rom, h + 6),
             'pal': _p24(rom, h + 9), 'terrain': _p24(rom, h + 24)}
 
@@ -83,7 +100,7 @@ def upgrade_v15_maps(rom, mapdir):
     if not os.path.isdir(mapdir):
         return out
     for ch in range(MAP_COUNT):
-        path = os.path.join(mapdir, 'ch%02d_%s.csv' % (ch, MAP_NAMES[ch]))
+        path = os.path.join(mapdir, file_name(ch) + '.csv')
         if not os.path.exists(path):
             continue
         try:
@@ -181,9 +198,9 @@ def export(rom, outdir, images=True):
         import PIL  # noqa: F401
     except ImportError:
         images = False
-    for ch in range(MAP_COUNT):
+    for ch in range(count(rom)):
         words = load_map(rom, ch)
-        name = 'ch%02d_%s' % (ch, MAP_NAMES[ch])
+        name = file_name(ch)
         write_csv(os.path.join(outdir, name + '.csv'), words)
         if images:
             rd = Renderer(rom, ch)
@@ -191,7 +208,7 @@ def export(rom, outdir, images=True):
             _draw_locations(rom, ch, img)
             img.save(os.path.join(outdir, name + '.png'))
             rd.tileset().save(os.path.join(outdir, name + '_tiles.png'))
-    print('wrote %d maps to %s%s' % (MAP_COUNT, outdir, '' if images else ' (no PNGs: pip install pillow)'))
+    print('wrote %d maps to %s%s' % (count(rom), outdir, '' if images else ' (no PNGs: pip install pillow)'))
 
 
 # location boxes per kind (dx1, dy1, dx2, dy2) from the game's table at $87:F455
@@ -260,13 +277,13 @@ def rom_size(rom, ch):
 def export_sizes(rom, path):
     with open(path, 'w', newline='') as f:
         f.write('chapter,map,x,y,width,height\n')
-        for ch in range(MAP_COUNT):
-            f.write('%d,%s,%d,%d,%d,%d\n' % ((ch, MAP_NAMES[ch]) + rom_size(rom, ch)))
+        for ch in range(count(rom)):
+            f.write('%d,%s,%d,%d,%d,%d\n' % ((ch, name(ch)) + rom_size(rom, ch)))
 
 
 def project_sizes(proj, rom):
     """{chapter: (x, y, width, height)} in cells (the ROM's where the project has no row)."""
-    out = {ch: rom_size(rom, ch) for ch in range(MAP_COUNT)}
+    out = {ch: rom_size(rom, ch) for ch in range(count(rom))}
     p = os.path.join(proj, SIZES_FILE)
     if os.path.exists(p):
         import csv
@@ -276,7 +293,7 @@ def project_sizes(proj, rom):
                 x, y = int(row.get('x') or 0), int(row.get('y') or 0)
             except (KeyError, ValueError):
                 continue
-            if 0 <= ch < MAP_COUNT:
+            if 0 <= ch < count(rom):
                 if not (MIN_W <= mw and MIN_H <= mh and x >= 0 and y >= 0 and x + mw <= WIDTH and y + mh <= WIDTH):
                     raise SystemExit(f'{SIZES_FILE}: chapter {ch} is {mw} x {mh} at ({x}, {y}); a map is at least '
                                      f'{MIN_W} x {MIN_H} and fits in 64 x 64')
@@ -328,8 +345,8 @@ def apply_maps(rom, mapdir, far=None):
     far = far or __import__('fe4lib').FreeSpace()
     clean = bytes(rom)
     resized = resized_chapters(os.path.dirname(os.path.abspath(mapdir)), clean)
-    for ch in range(MAP_COUNT):
-        path = os.path.join(mapdir, 'ch%02d_%s.csv' % (ch, MAP_NAMES[ch]))
+    for ch in range(count(clean)):
+        path = os.path.join(mapdir, file_name(ch) + '.csv')
         orig = load_map(clean, ch)
         if not os.path.exists(path):
             if ch not in resized:
