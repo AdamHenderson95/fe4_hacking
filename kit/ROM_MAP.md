@@ -1854,6 +1854,14 @@ empty label, so a save slot reads "(001) The New Road". V: saved from the map me
 60 edited cells in `$7F:2400`). Castles and villages (2.7): each new chapter gets its own chapter info block in its
 template's bank (header + list + records + armory stock lists; the arena and undecoded parts stay shared); V: a
 castle moved two cells in the copy only, and A on the start castle tile opens the map menu instead of the castle.
+Map tiles (2.9): a new chapter shares its template's tiles (sync_graphics copies the template's header +3..+15 as
+built, and +24 terrain unless the build gave the chapter its own: a resized map, the template's terrain with the
+outside closed off) until the project gives it its own (`tiles` = `own` in new_chapters.csv); then the tile build
+treats it like a game chapter, starting from its header's copy of the template's original pointers. The tile set
+loader (`$88:80C9`/`$88:8252` hooks) indexes its table by `$0D6A` directly, one entry per chapter (new chapters
+sharing tiles take their template's entry) instead of going through the alias routine. V (lsrun): a copy of
+chapter 8 with its own tile set picture (the most common tile painted red) shows the red tiles on its map; a second
+copy sharing chapter 8's tiles (which has a tile set picture too) gives chapter 8's frames exactly.
 Arena (2.8): the info block copy has its own arena table and lists too. Armies (2.8): the editor gives a new
 chapter copies of the armies its opening sets up (new army records, each with its own copies of the AI programs:
 see *New armies* for the `ai_orders.evt` blocks), and points the copy of event `$4A nn` (`$86:913F`: walks deploy

@@ -117,6 +117,14 @@ export async function mapsPage(root) {
   chapterSel.onchange = () => { st.ch = Number(chapterSel.value); st.sel = null; load(); };
   terrainSel.onchange = () => { st.terrainFilter = terrainSel.value; drawPalette(); };
 
+  // a new chapter's own map tiles, or its template's again
+  async function ownTiles(own) {
+    const nc = M.newChapter;
+    if (!own && !confirm(`Show ${nc.likeTitle}'s tiles in ${nc.name} again? Its own terrain, redrawn tiles and tile set picture go (Undo brings them back).`)) return;
+    try { await api('owntiles', { ch: M.ch, own }); toast(own ? `${nc.name} has tiles of its own now.` : `${nc.name} shows ${nc.likeTitle}'s tiles again.`); await load(); }
+    catch (e) { toast(e.message, true); }
+  }
+
   // ------------------------------------------------------------ loading
   async function load() {
     view.classList.add('loading');
@@ -124,11 +132,19 @@ export async function mapsPage(root) {
     here(maps.find(m => m.ch === st.ch)?.title || '', { page: 'maps', ch: st.ch });
     // a chapter the project added: its tiles, castles and title are those of the chapter it copies
     const nc = M.newChapter;
-    for (const sel of ['.mtileset2']) { const b = toolbar.querySelector(sel); if (b) b.hidden = !!nc; }
-    const te = palette.querySelector('.mtile-edit'); if (te) te.hidden = !!nc;
+    const shared = !!nc && !nc.ownTiles;          // it shows its template's tiles: their tools are the template's
+    for (const sel of ['.mtileset2']) { const b = toolbar.querySelector(sel); if (b) b.hidden = shared; }
+    const te = palette.querySelector('.mtile-edit'); if (te) te.hidden = shared;
     newNote.hidden = !nc;
-    newNote.textContent = nc ? `${nc.name} is a chapter you added (chapter ${M.ch}): a copy of ${nc.likeTitle}, played after ${nc.afterTitle}. `
-      + `Paint its map, move or add its castles and villages, place its units, change its events and give it a title card with Chapter title…; its map tiles are ${nc.likeTitle}'s.` : '';
+    newNote.replaceChildren();
+    if (nc) {
+      newNote.append(`${nc.name} is a chapter you added (chapter ${M.ch}): a copy of ${nc.likeTitle}, played after ${nc.afterTitle}. `
+        + 'Paint its map, move or add its castles and villages, place its units, change its events and give it a title card (Chapter title…). '
+        + (shared ? `Its map tiles are ${nc.likeTitle}'s, as you change them there. `
+          : `It has map tiles of its own (they started as ${nc.likeTitle}'s): redraw them with Edit tile or Map picture & tile set. `),
+      h('button', { class: 'btn btn-small btn-line', onclick: () => ownTiles(shared) },
+        shared ? 'Give it tiles of its own' : `Show ${nc.likeTitle}'s tiles again`));
+    }
     atlas = await loadImage(`/gfx/tiles/${st.ch}.png${M.tilesVer && M.tilesVer !== 'rom' ? '?c=' + M.tilesVer : ''}`);
     view.classList.remove('loading');
     const used = [...new Set(M.terrain)].sort((a, b) => a - b);

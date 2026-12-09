@@ -23,6 +23,7 @@ import re
 
 import fe4lz
 import fe4maps as M
+import fe4newchapter as NCH
 from dis65816 import snes_to_file
 from fe4gfx import png, read_png
 
@@ -318,22 +319,31 @@ def project_terrain(proj):
             ch, k, t = int(r['chapter']), int(r['tile']), int(r['terrain'])
         except (ValueError, KeyError) as e:
             raise SystemExit(f'{path}:{ln}: {e}')
-        if not (0 <= ch < M.MAP_COUNT and 0 <= k < 1024 and 0 <= t < 256):
-            raise SystemExit(f'{path}:{ln}: chapter 0-{M.MAP_COUNT - 1}, tile 0-1023, terrain 0-255')
+        if not (0 <= ch < NCH.MAX_CHAPTERS and 0 <= k < 1024 and 0 <= t < 256):
+            raise SystemExit(f'{path}:{ln}: chapter 0-{NCH.MAX_CHAPTERS - 1}, tile 0-1023, terrain 0-255')
         out.setdefault(ch, {})[k] = t
     return out
 
 
 def apply(rom, proj, far):
+    """Terrain, redrawn tiles and whole tile sets of the project's chapters.  A new chapter with its own tiles
+    is built like a game chapter (from its template's tiles as the game has them); one that shares its
+    template's gets them after the build (fe4newchapter.sync_graphics), and its own terrain only when its
+    map was resized (the template's terrain, the outside closed off)."""
     import fe4mapset as MS
-    terr = project_terrain(proj)
-    sets = MS.project_chapters(proj)       # chapters with their own whole tile set: drawings don't apply
+    chapters = M.count(rom)
+    terr = {ch: t for ch, t in project_terrain(proj).items() if ch < chapters and not NCH.shares_tiles(ch)}
+    sets = {ch: d for ch, d in MS.project_chapters(proj).items()       # chapters with their own whole tile set:
+            if ch < chapters and not NCH.shares_tiles(ch)}              # drawings don't apply
     for ch, (_, void) in M.resized_chapters(proj, bytes(rom)).items():   # resized maps: the outside can't be entered
+        if NCH.shares_tiles(ch):
+            terr[ch] = dict(terr.get(NCH.tiles_source(ch), {}))
         terr.setdefault(ch, {})[void] = M.VOID_TERRAIN
-    drawings = {ch: project_drawings(proj, ch) if ch not in sets else {} for ch in range(M.MAP_COUNT)}
+    drawings = {ch: project_drawings(proj, ch) if ch not in sets and not NCH.shares_tiles(ch) else {}
+                for ch in range(chapters)}
     clean = bytes(rom)
     try:
-        gfx = load_chapters(clean, {ch: t for ch, t in terr.items() if ch not in sets}, drawings)
+        gfx = load_chapters(clean, {ch: t for ch, t in terr.items() if ch not in sets}, drawings, chapters - 1)
     except ValueError as e:
         raise SystemExit(f'maps/tiles/{M.name(getattr(e, "ch", 0))}: {e}')
     for ch, data in sets.items():

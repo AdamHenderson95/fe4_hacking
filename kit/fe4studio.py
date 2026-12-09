@@ -59,7 +59,7 @@ import fe4skillanim                # noqa: E402
 from fe4project import Project, load_settings, save_settings   # noqa: E402
 
 APP = 'Builder of the Holy War'
-VERSION = '2.8'
+VERSION = '2.9'
 STATIC = os.path.join(KIT, 'studio')
 
 # ---------------------------------------------------------------- state
@@ -1029,7 +1029,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(404, 'no')
             if rom is None or not 0 <= ch < fe4maps.count(rom):
                 return self._send(404, 'no')
-            ch = site_ch(ch)                    # a new chapter has its template's tiles
+            ch = tiles_ch(ch)                   # a new chapter shares its template's tiles until it has its own
             if tiles_version(ch) == 'rom':
                 return self._send(200, fe4gfx.map_atlas(rom, ch)[0], 'image/png', cache=True)
             g = chapter_gfx(ch)
@@ -1043,7 +1043,7 @@ class Handler(BaseHTTPRequestHandler):
             m = p.map(ch) if p and rom_data() is not None and 0 <= ch < fe4maps.count(rom_data()) else None
             if m is None:
                 return self._send(404, 'no')
-            return self._send(200, fe4mapset.map_png(chapter_gfx(site_ch(ch)), m.words, box=map_area(ch)), 'image/png')
+            return self._send(200, fe4mapset.map_png(chapter_gfx(tiles_ch(ch)), m.words, box=map_area(ch)), 'image/png')
         if path.startswith('/gfx/tile/'):
             q = parse_qs(u.query)
             try:
@@ -1054,7 +1054,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(404, 'no')
             if rom_data() is None or not 0 <= ch < fe4maps.count(rom_data()) or not 0 <= k < 1024:
                 return self._send(404, 'no')
-            return self._send(200, chapter_gfx(site_ch(ch)).metatile_png(k, scale), 'image/png', cache='c' in q)
+            return self._send(200, chapter_gfx(tiles_ch(ch)).metatile_png(k, scale), 'image/png', cache='c' in q)
         # static files
         if path in ('/', ''):
             path = '/index.html'
@@ -1108,7 +1108,7 @@ def sync_new_chapters(p):
     for r in t.rows if t else []:
         try:
             rows.append({'chapter': int(r['chapter']), 'after': int(r['after']), 'like': int(r['like']),
-                         'name': r.get('name') or ''})
+                         'name': r.get('name') or '', 'tiles': (r.get('tiles') or '').strip().lower()})
         except (KeyError, ValueError):
             pass
     NCH.set_project(rows)
@@ -3053,7 +3053,7 @@ def api_map(b, q):
             'terrainNames': {str(k): v for k, v in TERRAIN_NAMES.items()}, 'impassable': sorted(IMPASSABLE),
             'locations': locs, 'deploy': [dict(lists[k], when=whens.get(k, {}).get('when', '')) for k in sorted(lists)], 'areas': chapter_areas(ch),
             'endings': endings,
-            'tilesVer': tiles_version(site_ch(ch)), 'area': list(map_area(ch)), 'newChapter': new_chapter_info(ch)}
+            'tilesVer': tiles_version(tiles_ch(ch)), 'area': list(map_area(ch)), 'newChapter': new_chapter_info(ch)}
 
 
 def map_area(ch):
@@ -6237,6 +6237,7 @@ def new_chapter_info(ch):
     r = next((r for r in t.rows if r.get('chapter') == str(ch)), {})
     like, after = NCH.LIKE[ch], _num(r.get('after'), 0)
     return {'like': like, 'after': after, 'name': NCH.NAMES[ch], 'likeTitle': CHAPTER_TITLES[like].split(':')[0],
+            'ownTiles': not NCH.shares_tiles(ch),
             'afterTitle': CHAPTER_TITLES[after].split(':')[0] if after < len(CHAPTER_TITLES) else str(after)}
 
 
@@ -6284,15 +6285,103 @@ def site_ch(ch):
     return ch
 
 
+def _own_tiles_needed(ch):
+    import fe4newchapter as NCH
+    if NCH.shares_tiles(ch):
+        raise ValueError(f'{NCH.NAMES.get(ch, ch)} shows the tiles of {CHAPTER_TITLES[tiles_ch(ch)].split(":")[0]}. '
+                         'Give it tiles of its own first (Maps: the note above the map).')
+
+
+def api_owntiles(b, q):
+    """{ch, own: true}: a new chapter gets map tiles of its own, starting as copies of its template's (its terrain,
+    redrawn tiles and tile set picture); {ch, own: false}: back to showing the template's (its own go).  One undo
+    step."""
+    import fe4newchapter as NCH
+    p = need_project()
+    rom = rom_data()
+    if rom is None:
+        raise ValueError('Choose your FE4 ROM on the Project page first.')
+    ch = int(b['ch'])
+    nt = p.table('new_chapters')
+    k = next((i for i, r in enumerate(nt.rows) if r.get('chapter') == str(ch)), None) if nt else None
+    if k is None:
+        raise ValueError('Only a chapter you added can change whose tiles it shows.')
+    own = bool(b.get('own'))
+    if own == (not NCH.shares_tiles(ch)):
+        return {'ok': True}
+    if 'tiles' not in nt.fields:
+        nt.fields.append('tiles')
+    ops = [('rows', 'new_chapters', k, [dict(nt.rows[k])], [{**nt.rows[k], 'tiles': 'own' if own else ''}])]
+    tt = p.table('map_terrain')
+    if own:
+        src = tiles_ch(ch)
+        terr = list(fe4maptiles.ChapterGfx(rom, src).terrain)
+        for t_, v in chapter_terrain(src).items():
+            terr[t_] = v
+        if tt is not None and terrain_row(tt, ch) is None:
+            ops.append(('rows', 'map_terrain', len(tt.rows), [],
+                        [{'chapter': str(ch), 'tile': str(i), 'terrain': str(terr[i])} for i in range(1024)]))
+        tset = tileset_blob(src)
+        if tset:                                          # a whole tile set: redrawn tiles don't apply
+            ops.append(('blob', fe4mapset.atlas_file(ch), p.blob(fe4mapset.atlas_file(ch)).data, tset))
+        else:
+            for t_, png_ in sorted(chapter_drawings(src).items()):
+                rel = fe4maptiles.drawing_file(ch, t_)
+                ops.append(('blob', rel, p.blob(rel).data, png_))
+    else:
+        ops += _drop_own_tiles(p, ch)
+    p.edit(ops)
+    sync_new_chapters(p)
+    return {'ok': True}
+
+
+def _drop_own_tiles(p, ch):
+    """Ops that take a new chapter's own tiles away: its terrain rows, tile set picture and redrawn tiles."""
+    ops = []
+    tt = p.table('map_terrain')
+    i = terrain_row(tt, ch)
+    if i is not None:
+        ops.append(('rows', 'map_terrain', i, [dict(r) for r in tt.rows[i:i + 1024]], []))
+    rel = fe4mapset.atlas_file(ch)
+    if p.blob(rel).data is not None:
+        ops.append(('blob', rel, p.blob(rel).data, None))
+    for t_, data in sorted(chapter_drawings(ch).items()):
+        ops.append(('blob', fe4maptiles.drawing_file(ch, t_), data, None))
+    return ops
+
+
+def tiles_ch(ch):
+    """The chapter whose map tiles a chapter shows: its own, or for a new chapter without tiles of its own, its
+    template's."""
+    import fe4newchapter as NCH
+    return NCH.tiles_source(ch)
+
+
+def terrain_row(t, ch, k=0):
+    """Row of map_terrain.csv for chapter ch, tile k (game chapters' rows come in chapter order; new
+    chapters' rows are wherever they were added), or None."""
+    if t is None:
+        return None
+    i = ch * 1024
+    if not (i < len(t.rows) and t.rows[i].get('chapter') == str(ch) and t.rows[i].get('tile') == '0'):
+        i = next((j for j in range(0, len(t.rows), 1024) if t.rows[j].get('chapter') == str(ch)), None)
+        if i is None:
+            return None
+    i += k
+    r = t.rows[i] if i < len(t.rows) else {}
+    return i if r.get('chapter') == str(ch) and r.get('tile') == str(k) else None
+
+
 def chapter_terrain(ch):
     """{metatile: terrain} from map_terrain.csv for chapter ch (all 1024 when the table is there)."""
-    ch = site_ch(ch)
+    ch = tiles_ch(ch)
     p = project()
     t = p.table('map_terrain') if p else None
-    if t is None:
+    i = terrain_row(t, ch)
+    if i is None:
         return {}
     out = {}
-    for r in t.rows[ch * 1024:(ch + 1) * 1024]:
+    for r in t.rows[i:i + 1024]:
         if r.get('chapter') == str(ch) and r.get('terrain', '').isdigit():
             out[int(r['tile'])] = int(r['terrain'])
     return out
@@ -6303,9 +6392,9 @@ def chapter_drawings(ch):
     if p is None:
         return {}
     out = {}
-    d = os.path.join(p.path, 'maps', 'tiles', fe4maps.MAP_NAMES[ch])
+    d = os.path.join(p.path, 'maps', 'tiles', fe4maps.name(ch))
     names = set(os.listdir(d)) if os.path.isdir(d) else set()
-    names |= {rel.rsplit('/', 1)[1] for rel in p.blobs if rel.startswith(f'maps/tiles/{fe4maps.MAP_NAMES[ch]}/')}
+    names |= {rel.rsplit('/', 1)[1] for rel in p.blobs if rel.startswith(f'maps/tiles/{fe4maps.name(ch)}/')}
     for f in names:
         m = re.fullmatch(r't(\d{3})\.png', f)
         if m:
@@ -6338,7 +6427,7 @@ def chapter_gfx(ch, drawings=None):
                 _gfx_cache.clear()
             _gfx_cache[key] = fe4mapset.chapter_gfx(rom, ch, tileset_conv(ch)[0])
         return _gfx_cache[key]
-    dr = {c: chapter_drawings(c) for c in range(ch + 1)}
+    dr = {c: chapter_drawings(c) if tiles_ch(c) == c else {} for c in range(ch + 1)}
     if drawings is not None:
         dr[ch] = drawings
     key = (id(rom), ch, tuple(tiles_version(c) for c in range(ch + 1)))
@@ -6358,8 +6447,9 @@ def chapter_gfx(ch, drawings=None):
 
 # ---------------------------------------------------------------- whole tile sets and map pictures (kit v55)
 def tileset_blob(ch):
+    import fe4newchapter as NCH
     p = project()
-    if p is None or not 0 <= ch < fe4maps.MAP_COUNT:
+    if p is None or not 0 <= ch < NCH.MAX_CHAPTERS or NCH.shares_tiles(ch):
         return None
     return p.blob(fe4mapset.atlas_file(ch)).data
 
@@ -6397,8 +6487,8 @@ def _terrain_ops(p, ch, new):
         return []
     ops = []
     for k in range(1024):
-        row = ch * 1024 + k
-        if row < len(t.rows) and t.rows[row].get('chapter') == str(ch) and t.rows[row].get('tile') == str(k):
+        row = terrain_row(t, ch, k)
+        if row is not None:
             old = t.rows[row].get('terrain', '')
             if old != str(new[k]):
                 ops.append(('cell', 'map_terrain', row, 'terrain', old, str(new[k])))
@@ -6414,8 +6504,9 @@ def api_tileset_set(b, q):
     if rom is None:
         raise ValueError('Choose your FE4 ROM on the Project page first.')
     ch = int(b['ch'])
-    if not 0 <= ch < fe4maps.MAP_COUNT:
+    if not 0 <= ch < fe4maps.count(rom):
         raise ValueError('No such chapter.')
+    _own_tiles_needed(ch)
     m = p.map(ch)
     rel = fe4mapset.atlas_file(ch)
     old = p.blob(rel).data
@@ -6455,6 +6546,7 @@ def api_tileinfo(b, q):
     p = need_project()
     ch, k = int(q['ch'][0]), int(q['k'][0])
     m = p.map(ch)
+    ch = tiles_ch(ch)                  # a new chapter sharing its template's tiles: the template's
     g = chapter_gfx(ch)
     terr = chapter_terrain(ch)
     used = sum(1 for w in m.words if w & 0x3FF == k)
@@ -6463,12 +6555,12 @@ def api_tileinfo(b, q):
     if tileset_blob(ch):
         note = tileset_conv(ch)[1]
         return {'ch': ch, 'k': k, 'own': True, 'tileset': True, 'onMap': used, 'terrain': terr.get(k, g.terrain[k]),
-                'origTerrain': orig, 'row': ch * 1024 + k, 'custom': False, 'reserved': k in fe4mapset.reserved(rom, ch),
+                'origTerrain': orig, 'row': terrain_row(p.table('map_terrain'), ch, k), 'custom': False, 'reserved': k in fe4mapset.reserved(rom, ch),
                 'free': max(0, note['tile_limit'] - note['tiles']), 'freeShared': 0, 'merged': note['merged'],
                 'ver': tiles_version(ch)}
     custom = k in chapter_drawings(ch)
     return {'ch': ch, 'k': k, 'own': k < 256, 'onMap': used, 'terrain': terr.get(k, g.terrain[k]), 'origTerrain': orig,
-            'row': ch * 1024 + k, 'custom': custom, 'free': sum(g.room()), 'freeShared': g.room()[1],
+            'row': terrain_row(p.table('map_terrain'), ch, k), 'custom': custom, 'free': sum(g.room()), 'freeShared': g.room()[1],
             'ver': tiles_version(ch)}
 
 
@@ -6477,7 +6569,8 @@ def api_tiledraw(b, q):
     import base64
     p = need_project()
     ch, k = int(b['ch']), int(b['k'])
-    ts = tileset_blob(ch) if 0 <= ch < fe4maps.MAP_COUNT else None
+    _own_tiles_needed(ch)
+    ts = tileset_blob(ch)
     if ts:                     # the chapter's own whole tile set: any of the 1024, drawn into the set picture
         if not 0 <= k < 1024:
             raise ValueError('Tiles are numbered 0-1023.')
@@ -6489,7 +6582,7 @@ def api_tiledraw(b, q):
         note = tileset_conv(ch, new)[1]
         p.set_blob(fe4mapset.atlas_file(ch), new)
         return {'ok': True, 'free': max(0, note['tile_limit'] - note['tiles'])}
-    if not 0 <= ch < fe4maps.MAP_COUNT or not 0 <= k < 256:
+    if not 0 <= ch < fe4maps.count(rom_data()) or not 0 <= k < 256:
         raise ValueError('Only the chapter\'s own tiles (0-255) can be redrawn; 256-1023 are shared by every chapter.')
     rel = fe4maptiles.drawing_file(ch, k)
     if b.get('reset'):
@@ -6504,10 +6597,10 @@ def api_tiledraw(b, q):
     except ValueError as e:
         raise ValueError(str(e))
     # later chapters take from the shared pool after this one: make sure they still fit
-    alld = {c: chapter_drawings(c) for c in range(fe4maps.MAP_COUNT)}
+    alld = {c: chapter_drawings(c) if tiles_ch(c) == c else {} for c in range(fe4maps.count(rom_data()))}
     alld[ch] = dr
     try:
-        fe4maptiles.load_chapters(rom_data(), {}, alld)
+        fe4maptiles.load_chapters(rom_data(), {}, alld, len(alld) - 1)
     except ValueError as e:
         c = getattr(e, 'ch', ch)
         raise ValueError(f'This picture needs shared tiles that {CHAPTER_TITLES[c] if c < len(CHAPTER_TITLES) else c} '
@@ -7534,6 +7627,7 @@ def api_newchapter(b, q):
             ops.append(('blob', fe4chaptitle.FILE, p.blob(fe4chaptitle.FILE).data, fe4chaptitle.dump(rest)))
         ops += _free_own_scenes(p, name)
         ops += _free_own_armies(p, name)
+        ops += _drop_own_tiles(p, c)
         k = next(i for i, r in enumerate(t.rows) if r.get('chapter') == str(c))
         ops.append(('rows', 'new_chapters', k, [dict(t.rows[k])], []))
         p.edit(ops)
@@ -7890,7 +7984,7 @@ def api_newchar(b, q):
 API = {('GET', 'session'): api_session, ('GET', 'changes'): api_changes, ('POST', 'changesundo'): api_changes_undo,
        ('POST', 'restore'): api_restore, ('GET', 'searchindex'): api_searchindex, ('POST', 'ping'): api_ping, ('GET', 'table'): api_table,
        ('POST', 'tables'): api_tables, ('POST', 'set'): api_set, ('POST', 'undo'): api_undo,
-       ('GET', 'chaptitle'): api_chaptitle, ('POST', 'sites'): api_sites, ('POST', 'newchar'): api_newchar, ('POST', 'newclass'): api_newclass, ('POST', 'newchapter'): api_newchapter, ('POST', 'ownscene'): api_ownscene, ('POST', 'newarmy'): api_newarmy, ('POST', 'arrival'): api_arrival, ('GET', 'opening'): api_opening, ('POST', 'opening'): api_opening, ('POST', 'chaptitle'): api_chaptitle_set, ('GET', 'captions'): api_captions, ('GET', 'storypics'): api_storypics, ('GET', 'openings'): api_openings, ('POST', 'openings'): api_openings, ('POST', 'openingpic'): api_openingpic, ('POST', 'storypics'): api_storypics, ('POST', 'captions'): api_captions,
+       ('GET', 'chaptitle'): api_chaptitle, ('POST', 'sites'): api_sites, ('POST', 'newchar'): api_newchar, ('POST', 'newclass'): api_newclass, ('POST', 'newchapter'): api_newchapter, ('POST', 'ownscene'): api_ownscene, ('POST', 'owntiles'): api_owntiles, ('POST', 'newarmy'): api_newarmy, ('POST', 'arrival'): api_arrival, ('GET', 'opening'): api_opening, ('POST', 'opening'): api_opening, ('POST', 'chaptitle'): api_chaptitle_set, ('GET', 'captions'): api_captions, ('GET', 'storypics'): api_storypics, ('GET', 'openings'): api_openings, ('POST', 'openings'): api_openings, ('POST', 'openingpic'): api_openingpic, ('POST', 'storypics'): api_storypics, ('POST', 'captions'): api_captions,
        ('POST', 'redo'): api_redo, ('POST', 'save'): api_save, ('POST', 'open'): api_open,
        ('POST', 'rom'): api_set_rom, ('POST', 'new'): api_new_project, ('GET', 'job'): api_job,
        ('POST', 'build'): api_build, ('GET', 'battleanims'): api_battleanims, ('GET', 'battleinfo'): api_battleinfo,

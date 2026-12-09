@@ -56,8 +56,9 @@ def atlas_file(ch):
 
 def project_chapters(proj):
     """{chapter: png bytes} for the chapters that have a tile set picture on disk."""
+    import fe4newchapter as NCH
     out = {}
-    for ch in range(M.MAP_COUNT):
+    for ch in range(NCH.MAX_CHAPTERS):
         p = os.path.join(proj, *atlas_file(ch).split('/'))
         if os.path.exists(p):
             out[ch] = open(p, 'rb').read()
@@ -613,30 +614,28 @@ def draw_tile(atlas_data, k, rgba16):
 
 
 # ---------------------------------------------------------------- the build
-def _code(org, table_entries, alias=None):
-    """The loader routine at org: two entries (from $88:80C9 and $88:8252), the chapter table, the
-    game's own 32 bytes as the default, then the custom chapters' versions."""
+def _code(org, table_entries, chapters=M.MAP_COUNT, same=None):
+    """The loader routine at org: two entries (from $88:80C9 and $88:8252), the chapter table (one entry per
+    chapter, then the default), the game's own 32 bytes as the default, then the custom chapters' versions.
+    same: {new chapter: chapter whose entry it takes} for new chapters showing their template's tiles."""
     out = bytearray()
     entries = []
     table_at = org + 2 * 24            # after the two entries (24 bytes each)
     for back in BACK:
         entries.append(org + len(out))
         e = bytearray()
-        if alias is not None:                                        # new chapters show their template's
-            e += bytes([0x22]) + alias.to_bytes(3, 'little')         # JSL alias (fe4newchapter)
-        else:
-            e += bytes([0xAF]) + CHAPTER.to_bytes(3, 'little')      # LDA $000D6A
+        e += bytes([0xAF]) + CHAPTER.to_bytes(3, 'little')          # LDA $000D6A
         e += bytes([0x29, 0xFF, 0x00])                               # AND #$00FF
-        e += bytes([0xC9, M.MAP_COUNT, 0x00])                        # CMP #12
+        e += bytes([0xC9, chapters, 0x00])                           # CMP #chapters
         e += bytes([0x90, 0x03])                                     # BCC +3
-        e += bytes([0xA9, M.MAP_COUNT, 0x00])                        # LDA #12 (the game's own code)
+        e += bytes([0xA9, chapters, 0x00])                           # LDA #chapters (the game's own code)
         e += bytes([0x0A, 0xAA])                                     # ASL A, TAX
         e += bytes([0xFC]) + (table_at & 0xFFFF).to_bytes(2, 'little')   # JSR ($table,X)
         e += bytes([0x5C]) + back.to_bytes(3, 'little')              # JML back
         assert len(e) == 24
         out += e
     assert org + len(out) == table_at
-    stubs_at = table_at + 2 * (M.MAP_COUNT + 1)
+    stubs_at = table_at + 2 * (chapters + 1)
     stubs = bytearray(ORIGINAL + b'\x60')
     addr = {None: stubs_at}
     for ch, (tiles_a, meta_a) in sorted(table_entries.items()):
@@ -645,7 +644,10 @@ def _code(org, table_entries, alias=None):
         s[5:8] = tiles_a.to_bytes(3, 'little')           # DMA source of tiles 0-639
         s[21:24] = meta_a.to_bytes(3, 'little')          # LDA $xxxxxx,X: metatiles 256-1023
         stubs += s + b'\x60'
-    for ch in range(M.MAP_COUNT + 1):
+    for ch, src in (same or {}).items():
+        if src in addr and ch not in addr:
+            addr[ch] = addr[src]
+    for ch in range(chapters + 1):
         out += (addr.get(ch, addr[None]) & 0xFFFF).to_bytes(2, 'little')
     out += stubs
     return bytes(out), entries
@@ -654,7 +656,9 @@ def _code(org, table_entries, alias=None):
 def apply(rom, proj, far, space):
     """Palettes, the raw tile and metatile blocks and the loader hook for the project's tile sets.
     (The chapter's tiles 0-255, tiles 640-767 and terrain are written by fe4maptiles.apply.)"""
-    sets = project_chapters(proj)
+    import fe4newchapter as NCH
+    chapters = M.count(rom)
+    sets = {ch: d for ch, d in project_chapters(proj).items() if ch < chapters and not NCH.shares_tiles(ch)}
     if not sets:
         return 0
     if rom[SITES[0]:SITES[0] + 32] != ORIGINAL or rom[SITES[1]:SITES[1] + 32] != ORIGINAL:
@@ -685,7 +689,8 @@ def apply(rom, proj, far, space):
     # the routine runs with the data bank set to its own bank ($80:A4BD reads the DMA settings after the
     # JSL with DB = the caller's bank and writes the queue at $0346 through DB): it must be in a bank
     # $80-$BF, where $0000-$1FFF is RAM
-    size = len(_code(0x808000, {ch: (0, 0) for ch in table})[0])
+    same = {ch: NCH.tiles_source(ch) for ch in range(NCH.FIRST_NEW, chapters) if NCH.shares_tiles(ch)}
+    size = len(_code(0x808000, {ch: (0, 0) for ch in table}, chapters, same)[0])
     org = None
     for b in CODE_BANKS:
         try:
@@ -697,8 +702,7 @@ def apply(rom, proj, far, space):
             break
     if org is None:
         raise SystemExit('map tile sets: no room for the loader in banks ' + ', '.join('$%02X' % b for b in CODE_BANKS))
-    import fe4newchapter as NCH
-    code, entries = _code(org, table, NCH.alias_routine(rom))
+    code, entries = _code(org, table, chapters, same)
     rom[_fo(org):_fo(org) + len(code)] = code
     for site, e in zip(SITES, entries):
         rom[site:site + 4] = bytes([0x5C]) + e.to_bytes(3, 'little')

@@ -9,7 +9,7 @@ th{background:#f6f6f8}
 </style></head>
 <body>
 <h1>fe4kit: FE4 hacking toolkit (Project Naga ROM)</h1>
-<p><strong>Builder of the Holy War 2.8</strong> (1.0 was the first public release; test
+<p><strong>Builder of the Holy War 2.9</strong> (1.0 was the first public release; test
 builds were numbered up to v57, and the "kit vNN" notes below refer to those).
 1.1 added right-click cards on the Maps page for placing units, reinforcements
 and events, danger zones, and testing a chapter in the PC port. 1.2 adds what
@@ -44,7 +44,7 @@ enemy's stats will be, worked out the way the game does it. 2.5 adds <strong>new
 chapters</strong> (up to 6, played in the second generation before the Final
 Chapter); 2.6 gives them their own title card and save-screen name, 2.7
 their own castles and villages, scenes when you want them, and working saves,
-and 2.8 their own armies (with their AI) and arena. Free software
+2.8 their own armies (with their AI) and arena, and 2.9 map tiles of their own. Free software
 under the MIT license (<code>licenses/</code>).</p>
 <p>Make hacks and randomized games of Fire Emblem: Genealogy of the Holy War
 (the Project Naga translation). You need your own copy of the ROM; the tools
@@ -2241,7 +2241,12 @@ a new chapter's opening on Maps does that by itself. Its armies are its own
 (2.8: new rows of <code>armies.csv</code>, with their own copies of the AI programs in
 <code>ai_orders.evt</code>, so changing an army's castles or orders on Armies &amp; AI leaves
 the template alone), and so is its arena (2.8: its own rows of <code>arena.csv</code>). Its
-map tiles are the template's. The event flags the shared scenes and talks ask
+map tiles are the template's, as you change them there, until <strong>Give it tiles of
+its own</strong> in the note above its map (2.9): then it gets its own copies of the
+template's terrain rows (<code>map_terrain.csv</code>), redrawn tiles (<code>maps/tiles/chNN/</code>)
+and tile set picture (<code>maps/tilesets/chNN.png</code>), and <strong>Edit tile…</strong> and <strong>Map
+picture &amp; tile set…</strong> work on it alone; <code>tiles</code> = <code>own</code> in <code>new_chapters.csv</code>
+records it. <strong>Show … tiles again</strong> goes back (its own go; Undo brings them back). The event flags the shared scenes and talks ask
 about (they name the template) are the new chapter's own, so they work in it as
 they do in the template (2.8; before, a copy of chapter 8 took the wrong branch
 in its opening scene). Saving in a new chapter and loading the save from the title

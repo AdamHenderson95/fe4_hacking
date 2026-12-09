@@ -200,19 +200,39 @@ def edits(rom, work):
                        open(os.path.join(d, 'events', 'dialogue.txt'), encoding='utf-8').read()))
         expect.append(('new chapter 12 after 6, like 8', lambda d: [(x['chapter'], x['after'], x['like']) for x in
                                                                      _csv(d, 'new_chapters.csv')] == [('12', '6', '8')]))
+        # map tiles of its own: tile 5 drawn mirrored, tile 7 made a forest (chapter 8 keeps the game's)
+        try:
+            S.api_tiledraw({'ch': 12, 'k': 5, 'png': ''}, {})
+            raise AssertionError('a new chapter sharing its template\'s tiles took a drawing')
+        except ValueError:
+            pass
+        S.api_owntiles({'ch': 12, 'own': True}, {})
+        import base64
+        import fe4maptiles as MTx
+        from fe4gfx import png as png_
+        rgba = MTx.ChapterGfx(S.rom_data(), 8).metatile_rgba(5)
+        S.api_tiledraw({'ch': 12, 'k': 5, 'png': base64.b64encode(
+            png_(16, 16, [b''.join(bytes(px) for px in reversed(r_)) for r_ in rgba])).decode()}, {})
+        S.api_set({'table': 'map_terrain', 'row': S.terrain_row(p.table('map_terrain'), 12, 7),
+                   'field': 'terrain', 'value': '9'}, {})
+        assert S.new_chapter_info(12)['ownTiles'] and S.chapter_terrain(12)[7] == 9 != S.chapter_terrain(8)[7]
     check('edit: a new chapter', e_newchapter)
 
     # a second new chapter with its own opening, deleted again: its scene goes back to the spare ones
     def e_newchapter_delete():
         spare0, keys0 = len(S.spare_scenes()), {k for k in p.dialogue().text if k.startswith('N')}
         armies0, ai0 = [dict(r) for r in p.table('armies').rows], list(p.evt(S.AI).lines)
+        terr0 = len(p.table('map_terrain').rows)
         r = S.api_newchapter({'name': 'Gone Again', 'after': 7, 'like': 9}, {})
         own = S.api_ownscene({'ch': r['ch'], 'scene': S._opening_scene(r['ch'])}, {})
+        S.api_owntiles({'ch': r['ch'], 'own': True}, {})
+        assert len(p.table('map_terrain').rows) == terr0 + 1024 and S.terrain_row(p.table('map_terrain'), r['ch']) == terr0
         assert len(S.spare_scenes()) == spare0 - 1 and own['scene'] not in S.spare_scenes()
         assert {k for k in p.dialogue().text if k.startswith('N')} > keys0
         S.api_newchapter({'delete': r['ch']}, {})
         assert len(S.spare_scenes()) == spare0 and own['scene'] in S.spare_scenes(), 'scene not given back'
         assert {k for k in p.dialogue().text if k.startswith('N')} == keys0, 'its messages are still there'
+        assert len(p.table('map_terrain').rows) == terr0, 'its terrain rows are still there'
         assert [dict(r) for r in p.table('armies').rows] == armies0, 'its armies are still there'
         assert list(p.evt(S.AI).lines) == ai0, 'its AI programs are still there'
         assert not [x for x in S.project_check() if x['area'] == 'Dialogue'], 'Check my hack warns about copied messages'
@@ -474,6 +494,11 @@ def edits(rom, work):
         scr = {ch: dict(s) for ch, _, s in EV.Ctx(rom2).chapter_scripts()}
         assert scr[12]['init'] != scr[8]['init'], 'chapter 12 has its own scripts'
         assert MP.header(rom2, 12)['file'] != MP.header(rom2, 8)['file'], 'chapter 12 has its own map header'
+        import fe4maptiles as MTx                        # its own tiles: tile 5 mirrored, tile 7 a forest
+        g12, g8, g0 = MTx.ChapterGfx(rom2, 12), MTx.ChapterGfx(rom2, 8), MTx.ChapterGfx(open(rom, "rb").read() if isinstance(rom, str) else bytes(rom), 8)
+        m5 = [list(reversed(r_)) for r_ in g0.metatile_rgba(5)]
+        assert g12.metatile_rgba(5) == m5 != g0.metatile_rgba(5) and g8.metatile_rgba(5) == g0.metatile_rgba(5), 'own tile 5'
+        assert g12.terrain[7] == 9 and g8.terrain[7] == g0.terrain[7] != 9, 'own terrain'
         assert MP.load_map(rom2, 12) == MP.load_map(rom2, 8), 'chapter 12 starts as chapter 8\'s map'
         import fe4locations as LOC                       # its own castles and villages, copies of chapter 8's
         r8 = [(q, bytes(rom2[q:q + min(n, 6)])) for c, q, n in LOC.records(rom2) if c == 8]     # +6 = its own stock list

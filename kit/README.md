@@ -1,6 +1,6 @@
 # fe4kit: FE4 hacking toolkit (Project Naga ROM)
 
-**Builder of the Holy War 2.8** (1.0 was the first public release; test
+**Builder of the Holy War 2.9** (1.0 was the first public release; test
 builds were numbered up to v57, and the "kit vNN" notes below refer to those).
 1.1 added right-click cards on the Maps page for placing units, reinforcements
 and events, danger zones, and testing a chapter in the PC port. 1.2 adds what
@@ -35,7 +35,7 @@ enemy's stats will be, worked out the way the game does it. 2.5 adds **new
 chapters** (up to 6, played in the second generation before the Final
 Chapter); 2.6 gives them their own title card and save-screen name, 2.7
 their own castles and villages, scenes when you want them, and working saves,
-and 2.8 their own armies (with their AI) and arena. Free software
+2.8 their own armies (with their AI) and arena, and 2.9 map tiles of their own. Free software
 under the MIT license (`licenses/`).
 
 Make hacks and randomized games of Fire Emblem: Genealogy of the Holy War
@@ -1466,7 +1466,12 @@ a new chapter's opening on Maps does that by itself. Its armies are its own
 (2.8: new rows of `armies.csv`, with their own copies of the AI programs in
 `ai_orders.evt`, so changing an army's castles or orders on Armies & AI leaves
 the template alone), and so is its arena (2.8: its own rows of `arena.csv`). Its
-map tiles are the template's. The event flags the shared scenes and talks ask
+map tiles are the template's, as you change them there, until **Give it tiles of
+its own** in the note above its map (2.9): then it gets its own copies of the
+template's terrain rows (`map_terrain.csv`), redrawn tiles (`maps/tiles/chNN/`)
+and tile set picture (`maps/tilesets/chNN.png`), and **Edit tile…** and **Map
+picture & tile set…** work on it alone; `tiles` = `own` in `new_chapters.csv`
+records it. **Show … tiles again** goes back (its own go; Undo brings them back). The event flags the shared scenes and talks ask
 about (they name the template) are the new chapter's own, so they work in it as
 they do in the template (2.8; before, a copy of chapter 8 took the wrong branch
 in its opening scene). Saving in a new chapter and loading the save from the title

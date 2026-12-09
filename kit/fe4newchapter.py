@@ -27,10 +27,11 @@ from dis65816 import snes_to_file
 FIRST_NEW = 12
 LIKE = {}                  # {new chapter: like} of the open project, for readers that work on the clean ROM
 NAMES = {}                 # {new chapter: name}
+OWN_TILES = set()          # new chapters with map tiles of their own (else their template's, as it is built)
 MAP_HEADER = 27
 MAX_CHAPTERS = 18          # narration reads entry 0 past 17
 FILE = 'new_chapters.csv'
-FIELDS = ['chapter', 'after', 'like', 'name']
+FIELDS = ['chapter', 'after', 'like', 'name', 'tiles']
 
 NEXT_AT = 0x81B30C         # INC $0D6A / STZ $0D79 (6 bytes)
 TURNS_AT = 0x81B2CC        # LDA $0D6A / ASL / TAX / LDA $0D8F / STA $0D93,X (11 bytes)
@@ -69,9 +70,25 @@ def set_project(chapters):
     """The editor and the build tell readers about the project's new chapters (from read())."""
     LIKE.clear()
     NAMES.clear()
+    OWN_TILES.clear()
     for c in chapters:
         LIKE[c['chapter']] = c['like']
         NAMES[c['chapter']] = c.get('name') or f'Chapter {c["chapter"]}'
+        if c.get('tiles') == 'own':
+            OWN_TILES.add(c['chapter'])
+
+
+def shares_tiles(ch):
+    """True for a new chapter that shows its template's map tiles (as the build leaves them)."""
+    return ch >= FIRST_NEW and ch not in OWN_TILES
+
+
+def tiles_source(ch):
+    """The chapter whose tiles a chapter shows: itself, or for a new chapter sharing them, its template's
+    (following new chapters that copy new chapters)."""
+    while shares_tiles(ch) and ch in LIKE:
+        ch = LIKE[ch]
+    return ch
 
 
 def count(rom):
@@ -140,17 +157,36 @@ def alias_routine(rom):
     return _l(rom, _l(rom, NEXT_AT + 1) + 0x27) if installed(rom) else None
 
 
-def sync_graphics(rom):
-    """After the tile and tile-set changes: each new chapter's map header takes its template's tiles, metatiles,
-    palettes and terrain (its layout and size stay its own)."""
+def map_headers(rom):
+    """{new chapter: its 27-byte map header} (taken before the tile changes, for sync_graphics)."""
+    if not installed(rom):
+        return {}
+    table = map_table(rom)
+    return {ch: _get(rom, _l(rom, table + 3 * ch), MAP_HEADER) for ch in range(FIRST_NEW, chapter_count(rom))}
+
+
+def sync_graphics(rom, before=None):
+    """After the tile and tile-set changes: each new chapter that shares its template's tiles takes the
+    template's tiles, metatiles and palettes as built, and its terrain unless the build gave it its own (a
+    resized map: the template's terrain with the outside closed off).  A chapter with its own tiles keeps
+    what the build made for it.  before: map_headers() from before the tile changes."""
     if not installed(rom):
         return 0
+    before = before or {}
     table = map_table(rom)
+    n = 0
     for ch in range(FIRST_NEW, chapter_count(rom)):
-        mine, theirs = _l(rom, table + 3 * ch), _l(rom, table + 3 * source(rom, ch))
+        if not shares_tiles(ch):
+            continue
+        src = ch
+        while src >= FIRST_NEW and shares_tiles(src):
+            src = source(rom, src)
+        mine, theirs = _l(rom, table + 3 * ch), _l(rom, table + 3 * src)
         _put(rom, mine + 3, _get(rom, theirs + 3, 13))
-        _put(rom, mine + 24, _get(rom, theirs + 24, 3))
-    return chapter_count(rom) - FIRST_NEW
+        if ch not in before or _get(rom, mine + 24, 3) == before[ch][24:27]:
+            _put(rom, mine + 24, _get(rom, theirs + 24, 3))
+        n += 1
+    return n
 
 
 def set_name(rom, ch, text, slot=None):
@@ -176,7 +212,8 @@ def read(proj):
                 continue
             try:
                 out.append({'chapter': int(r['chapter']), 'after': int(r['after']), 'like': int(r['like']),
-                            'name': (r.get('name') or '').strip()})
+                            'name': (r.get('name') or '').strip(),
+                            'tiles': 'own' if (r.get('tiles') or '').strip().lower() == 'own' else ''})
             except (KeyError, ValueError):
                 raise SystemExit(f'{p}:{ln}: chapter, after and like are chapter numbers')
     return out

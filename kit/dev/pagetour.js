@@ -218,6 +218,13 @@ function png(w, h, f) {
   await p.waitForTimeout(4000);
   if (!/copy of Chapter 8/.test(await p.textContent('.mnewch').catch(() => ''))) problems.push('New chapter: no note on its map');
   await p.screenshot({ path: `${shots}/newchapter_map.png` });
+  if (await p.isVisible('.mtools .mtileset2')) problems.push('New chapter: tile set tools shown while it shares chapter 8\'s tiles');
+  // map tiles of its own
+  await p.click('.mnewch button:has-text("Give it tiles of its own")').catch(() => problems.push('New chapter: no "Give it tiles of its own"'));
+  await p.waitForTimeout(4000);
+  if (!(await p.isVisible('.mtools .mtileset2'))) problems.push('New chapter: no tile set tools once it has tiles of its own');
+  if (!/tiles of its own/.test(await p.textContent('.mnewch').catch(() => ''))) problems.push('New chapter: the note does not say it has tiles of its own');
+  await p.screenshot({ path: `${shots}/newchapter_owntiles.png` });
   // its own title card
   await p.click('.mtools button:has-text("Chapter title…")'); await p.waitForTimeout(1500);
   const tin = p.locator('.modal input[aria-label="Title"]');

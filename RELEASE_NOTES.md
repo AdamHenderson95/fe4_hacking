@@ -1,3 +1,19 @@
+# Builder of the Holy War 2.9
+
+New chapters can have map tiles of their own.
+
+### New
+- **Give it tiles of its own** (Maps, in the note above a new chapter's map): the chapter gets its own copies of its
+  template's terrain, redrawn tiles and tile set picture. From then on **Edit tile…** and **Map picture & tile
+  set…** change its tiles alone, so a new chapter can look nothing like the one it copies. **Show … tiles again**
+  goes back to the template's (Undo brings its own back).
+- Until then a new chapter shows its template's tiles as you change them there, and a resized new chapter now
+  closes off the cells outside its map the way a game chapter does.
+
+Download **BuilderOfTheHolyWar-2.9.zip**. The PC port is still 1.1.1.
+
+---
+
 # Builder of the Holy War 2.8
 
 New chapters get their own armies and arena, and play the way the chapter they copy does.
