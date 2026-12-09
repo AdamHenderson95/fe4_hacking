@@ -75,6 +75,25 @@ def q(**k):
     return {a: [str(v)] for a, v in k.items()}
 
 
+def page_scripts(rom, work):
+    """Every page script parses as an ES module (a stray quote blanks the whole editor)."""
+    node = shutil.which('node')
+    if not node:
+        return
+    root = os.path.join(KIT, 'studio')
+    for d, _, fs in os.walk(root):
+        for f in sorted(fs):
+            if not f.endswith('.js'):
+                continue
+            src = os.path.join(d, f)
+            def go(src=src):
+                tmp = os.path.join(work, 'chk.mjs')
+                shutil.copy(src, tmp)
+                r = subprocess.run([node, '--check', tmp], capture_output=True, text=True)
+                assert r.returncode == 0, r.stderr.strip().splitlines()[-1] if r.stderr.strip() else 'syntax error'
+            check(f'page script parses: {os.path.relpath(src, root)}', go)
+
+
 def reads(rom, work):
     proj = os.path.join(work, 't_clean')
     if not os.path.isdir(proj):
@@ -171,9 +190,30 @@ def edits(rom, work):
         import fe4chaptitle as CT                           # its own title card (chapter 9's title as the picture)
         sheet, mp = CT.read(S.rom_data())
         S.api_chaptitle_set({'ch': 12, 'text': 'The New Road', 'px': CT.picture(sheet, mp, 9, (3, 4, 5))}, {})
+        # its own copy of the opening scene, with its first line changed; chapter 8 keeps the game's
+        own = S.api_ownscene({'ch': 12, 'scene': S._opening_scene(12)}, {})
+        d = p.dialogue()
+        k = next(k for k in S.story_index()['scenes'][own['scene']]['messages'] if 'Curses' in d.text.get(k, ''))
+        S.api_msg({'key': k, 'text': d.text[k].replace('Nngh... Curses!', 'So this is the new road...')}, {})
+        expect.append(('chapter 12 has its own opening line, chapter 8 the game\'s', lambda d: 'So this is the new road...' in
+                       open(os.path.join(d, 'events', 'dialogue.txt'), encoding='utf-8').read() and 'Nngh... Curses!' in
+                       open(os.path.join(d, 'events', 'dialogue.txt'), encoding='utf-8').read()))
         expect.append(('new chapter 12 after 6, like 8', lambda d: [(x['chapter'], x['after'], x['like']) for x in
                                                                      _csv(d, 'new_chapters.csv')] == [('12', '6', '8')]))
     check('edit: a new chapter', e_newchapter)
+
+    # a second new chapter with its own opening, deleted again: its scene goes back to the spare ones
+    def e_newchapter_delete():
+        spare0, keys0 = len(S.spare_scenes()), {k for k in p.dialogue().text if k.startswith('N')}
+        r = S.api_newchapter({'name': 'Gone Again', 'after': 7, 'like': 9}, {})
+        own = S.api_ownscene({'ch': r['ch'], 'scene': S._opening_scene(r['ch'])}, {})
+        assert len(S.spare_scenes()) == spare0 - 1 and own['scene'] not in S.spare_scenes()
+        assert {k for k in p.dialogue().text if k.startswith('N')} > keys0
+        S.api_newchapter({'delete': r['ch']}, {})
+        assert len(S.spare_scenes()) == spare0 and own['scene'] in S.spare_scenes(), 'scene not given back'
+        assert {k for k in p.dialogue().text if k.startswith('N')} == keys0, 'its messages are still there'
+        assert not [x for x in S.project_check() if x['area'] == 'Dialogue'], 'Check my hack warns about copied messages'
+    check('edit: deleting a new chapter gives back its scenes and messages', e_newchapter_delete)
 
     # map unit: add a new enemy
     def e_mapunit():
@@ -418,6 +458,10 @@ def edits(rom, work):
         assert scr[12]['init'] != scr[8]['init'], 'chapter 12 has its own scripts'
         assert MP.header(rom2, 12)['file'] != MP.header(rom2, 8)['file'], 'chapter 12 has its own map header'
         assert MP.load_map(rom2, 12) == MP.load_map(rom2, 8), 'chapter 12 starts as chapter 8\'s map'
+        import fe4locations as LOC                       # its own castles and villages, copies of chapter 8's
+        r8 = [(q, bytes(rom2[q:q + min(n, 6)])) for c, q, n in LOC.records(rom2) if c == 8]     # +6 = its own stock list
+        r12 = [(q, bytes(rom2[q:q + min(n, 6)])) for c, q, n in LOC.records(rom2) if c == 12]
+        assert [b for _, b in r8] == [b for _, b in r12] and not {q for q, _ in r8} & {q for q, _ in r12}, 'own sites'
         from cpu65816 import CPU
         import fe4chaptitle as CT
         c = CPU(rom2)                                    # the save screen's name, through the game's routine
@@ -425,7 +469,13 @@ def edits(rom, work):
         c.call(0x91AB91, long=True)
         txt = bytes(c.wram[0x8B88:0x8BB8])
         assert CT.decode(txt[1:txt.find(b'\x01')]) == 'The New Road', txt
+        c = CPU(rom2)                                    # the save slots' title for a new chapter (title screen)
+        c.P, c.A, c.DB = 0x04, 12, 0x91
+        c.call(0x91ACE2, long=True)
+        p = c.r16(0x24) | c.wram[0x26] << 16
         from dis65816 import snes_to_file as fo
+        slot = rom2[fo(p):fo(p) + 32]
+        assert CT.decode(slot[1:slot.find(b'\x01')]) == 'The New Road', slot
         o = fo(0x80F3DD)                                 # the title card's layout map: chapter 12 has its own
         h = int.from_bytes(rom2[o + 1:o + 4], 'little')
         assert rom2[o] == 0x22, 'layout map hook'
@@ -558,7 +608,7 @@ def changes(rom, work):
 
 def main():
     rom, work = sys.argv[1], sys.argv[2]
-    phases = sys.argv[3:] or ['roundtrip', 'reads', 'edits', 'changes']
+    phases = sys.argv[3:] or ['page_scripts', 'roundtrip', 'reads', 'edits', 'changes']
     os.makedirs(work, exist_ok=True)
     os.environ.setdefault('HOME', work)
     t = time.time()

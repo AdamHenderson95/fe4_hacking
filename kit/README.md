@@ -1,6 +1,6 @@
 # fe4kit: FE4 hacking toolkit (Project Naga ROM)
 
-**Builder of the Holy War 2.6** (1.0 was the first public release; test
+**Builder of the Holy War 2.7** (1.0 was the first public release; test
 builds were numbered up to v57, and the "kit vNN" notes below refer to those).
 1.1 added right-click cards on the Maps page for placing units, reinforcements
 and events, danger zones, and testing a chapter in the PC port. 1.2 adds what
@@ -33,7 +33,8 @@ things you opened, and shows new users around once. 2.4 adds **new classes**
 (up to 8, each starting as a copy of one of the game's) and shows what every
 enemy's stats will be, worked out the way the game does it. 2.5 adds **new
 chapters** (up to 6, played in the second generation before the Final
-Chapter); 2.6 gives them their own title card and save-screen name. Free software
+Chapter); 2.6 gives them their own title card and save-screen name, and 2.7
+their own castles and villages, scenes when you want them, and working saves. Free software
 under the MIT license (`licenses/`).
 
 Make hacks and randomized games of Fire Emblem: Genealogy of the Holy War
@@ -466,7 +467,7 @@ default browser). The editor runs on your PC only: nothing is sent anywhere.
    - **Look**: soldiers carrying weapons their class can't use, or standing where their class can't
      move; two units of one group on the same cell; a rout that counts an army with no units as gone; a
      boss used by several units; a castle to take that your army already holds; messages you wrote with
-     a line too wide for the box or more than three lines in one box; characters you added without a
+     a line too wide for the box or more than three lines before a wait; characters you added without a
      name; a chapter with every event flag in use.
    - **Note**: little room left for new scenes or units.
    - The game's own oddities (Elliot's Killer bow) aren't reported, only changes you made.
@@ -1454,8 +1455,15 @@ copies of the deploy lists those scripts bring in), its own map
 units, add events and test it with **▶ Test this chapter** like any other.
 **Chapter title…** on its map gives it its own title card (2.6; the card
 has no "Chapter N" line above the title, since the game's lines name the
-game's chapters), and the save screen shows its name. Its castles, villages,
-armies, scenes and map tiles are the template's (change those on the template). In the project, `new_chapters.csv` lists them (`chapter,after,like,
+game's chapters), and the save screen and the title screen's save list show its
+name. Its castles and villages are its own (2.7: copies of the template's rows
+in `locations.csv`; move, add or remove them on its map). Its scenes start
+shared with the template: on Events, a scene or message the new chapter shares
+says so, with **Make it this chapter's own**, which gives the chapter a copy (and
+copies of the messages it shows) so its words can change on their own; changing
+a new chapter's opening on Maps does that by itself. Its armies and map tiles
+are the template's. Saving in a new chapter and loading the save from the title
+screen work (2.7 fixed the title screen hanging on such a save). In the project, `new_chapters.csv` lists them (`chapter,after,like,
 name`). New chapters go in the second generation because the game treats every
 chapter from 6 on as the second generation, and before the Final Chapter because
 the ending follows it. Only the newest can be deleted. How the game is changed:

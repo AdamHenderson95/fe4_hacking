@@ -1818,6 +1818,7 @@ watch over New Game → Prologue → chapter 1 → chapter 2):
 | narration | `$8D:FC56`, words in bank `$8D` (entry 0 past 17) | `$91:D6AD` |
 | turns taken | `$0D93` + 2 × chapter (12 words; `$0DAB` is used for something else) | `$81:B2D4` |
 | title card | `$80:F3F5 CMP #$000C` (hangs past 11), `JSR ($F413,X)`: 12 DMA routines | — |
+| save slots (title screen, Save Game screen) | `$91:ABEE` label (`$91:AC96`: Prologue / "Ch. N:" / "Endgame:" from 11) + turn "(nnn)"; `$91:AC79` → `$91:ACE2` title from `$8D:9BF6` (12 words) — a chapter-12 save read past it and the title screen hung | — |
 | name on the save screen | `$80:DACB` → `$91:AB91`: "Ch. N: title" built at `$7E:8B88` from the label texts `$50:6000`/`6030`/`6180`/`61B0` (`$91:AC96`) and the title slot word table `$8D:9BF6` (`$91:ACE2`, slots in bank `$50`); `$80:DB0C`/`$80:DB74` 12 × ptr24 is the tile line above it | — |
 | world-map highlight | `$91:AB91` (`CMP #$000C`, other path past 11) | — |
 | gen-2 rules | about 20 `CMP #$0006` (chapter ≥ 6 = second generation), `== 6` the transition | — |
@@ -1835,6 +1836,12 @@ name slot (`$09` text `$01`) to `$7E:8B88` instead of building "Ch. N: title" (2
 card is drawn from the template's block of the layout map, so a new chapter with a card gets its own copy of the
 layout map with its title in that block (label rows blank) and its own letter sheet; `$80:F3DD` (`LDA #$425A …
 STA $24`) becomes a JSL that picks the layout map by chapter, and the sheet hook's table grows to every chapter.
+Saves (2.7): `$91:ACE2` jumps to a hook that gives chapters ≥ 12 their own name slot, and `$91:AC96` gives them an
+empty label, so a save slot reads "(001) The New Road". V: saved from the map menu in chapter 12 (slot byte 1 =
+`$0C`), reset, the title screen lists "(001) The New Road", Start Chapter loads chapter 12 with its own map (60 of
+60 edited cells in `$7F:2400`). Castles and villages (2.7): each new chapter gets its own chapter info block in its
+template's bank (header + list + records + armory stock lists; the arena and undecoded parts stay shared); V: a
+castle moved two cells in the copy only, and A on the start castle tile opens the map menu instead of the castle.
 V: a copy of chapter 8 with chapter 9's title picture shows "For Whose Sake" alone on its card when reached from
 chapter 6's Save Game screen; `$91:AB91` with A = 12 gives "The New Road". After the tile changes a new chapter's map header takes its template's tiles, palettes and
 terrain (`sync_graphics`). The editor gives it its own events file (its own copies of the deploy lists its

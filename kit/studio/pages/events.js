@@ -645,6 +645,8 @@ export async function eventsPage(root) {
       box.append(h('div', { class: 'evstep-head' }, h('b', {}, 'Play scene ' + sid),
         b[1] !== 0xFF ? h('span', { class: 'note' }, ' · once') : null));
       box.append(fields(c, spec), rawBytes(c));
+      if (E.newChapter && sc?.shared?.length) box.append(sharedNote(`This scene is also ${chTitles(sc.shared)}'s: changing its words changes both.`,
+        'Make it this chapter\'s own', { ch: E.ch, scene: sid }));
       if (sc?.messages.length) for (const k of sc.messages) box.append(convo(k));
       else box.append(h('p', { class: 'hint' }, 'This scene has no dialogue (camera moves, music, units walking…).'));
       for (const x of sc?.extras || []) {
@@ -662,6 +664,9 @@ export async function eventsPage(root) {
     }
     if (op === 0x31 || op === 0x32) {
       box.append(h('div', { class: 'evstep-head' }, h('b', {}, op === 0x31 ? 'Show a message' : 'Show a message (with scene)')), rawBytes(c));
+      const sh = c.msg && E.sharedMessages?.[c.msg];
+      if (E.newChapter && sh?.length) box.append(sharedNote(`This message is also ${chTitles(sh)}'s: changing it changes both.`,
+        'Make it this chapter\'s own', { ch: E.ch, file: E.file, line: c.line }));
       if (c.msg) box.append(convo(c.msg));
       return box;
     }
@@ -678,6 +683,17 @@ export async function eventsPage(root) {
     if (spec) box.append(fields(c, spec));
     box.append(rawBytes(c));
     return box;
+  }
+
+  // a new chapter shares scenes and messages with the chapter it copies until it gets its own copy
+  function chTitles(chs) { return chs.map(n => n === E.newChapter?.like ? E.newChapter.likeTitle : 'chapter ' + n).join(' and '); }
+  function sharedNote(text, label, body) {
+    return h('div', { class: 'evshared' }, h('span', {}, text),
+      h('button', { class: 'btn btn-line', onclick: async e => {
+        e.target.disabled = true;
+        try { await api('ownscene', body); await refreshSession(); toast('This chapter has its own copy now (Ctrl+Z undoes it)'); await reloadKeepSelection(); }
+        catch (err) { toast(err.message, true); e.target.disabled = false; }
+      } }, label));
   }
 
   // ------------------------------------------------------------ conversations

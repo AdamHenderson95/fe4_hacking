@@ -35,6 +35,7 @@ import fe4lib as L                 # noqa: E402
 import fe4hack                     # noqa: E402
 import fe4gfx                      # noqa: E402
 import fe4maps                     # noqa: E402
+import fe4asm                      # noqa: E402
 import fe4events                   # noqa: E402
 import fe4locations                # noqa: E402
 import fe4conds                    # noqa: E402
@@ -58,7 +59,7 @@ import fe4skillanim                # noqa: E402
 from fe4project import Project, load_settings, save_settings   # noqa: E402
 
 APP = 'Builder of the Holy War'
-VERSION = '2.6'
+VERSION = '2.7'
 STATIC = os.path.join(KIT, 'studio')
 
 # ---------------------------------------------------------------- state
@@ -148,6 +149,7 @@ def open_project(d):
                 if os.path.exists(os.path.join(d, 'classes.csv')) else []
             fe4hack.export_map_sprites(rom, d, names)
     state['project'] = Project(d)
+    _own_sites_for_new_chapters(state['project'])
     warm_portraits()
     if rom is not None:
         original_path(start=True)
@@ -2982,7 +2984,7 @@ def api_map(b, q):
     locs = []
     lt = p.table('locations')
     for i, r in enumerate(lt.rows if lt else []):
-        if str(r.get('chapter')) == str(site_ch(ch)):
+        if str(r.get('chapter')) == str(loc_ch(ch)):
             locs.append({'_row': i, 'index': r.get('index'), 'kind': r.get('kind'), 'name': r.get('_castle_name') or '',
                          'x': r.get('x'), 'y': r.get('y'), 'gold': r.get('gold', ''), 'facilities': r.get('facilities', '')})
     # deploy lists that belong to this chapter
@@ -3285,7 +3287,7 @@ def api_events(b, q):
     locs = []
     lt = p.table('locations')
     for i, r in enumerate(lt.rows if lt else []):
-        if str(r.get('chapter')) == str(site_ch(ch)):
+        if str(r.get('chapter')) == str(loc_ch(ch)):
             locs.append({'index': r.get('index'), 'kind': r.get('kind'), 'name': r.get('_castle_name') or '',
                          'x': r.get('x'), 'y': r.get('y')})
     scenes = {}
@@ -3301,12 +3303,25 @@ def api_events(b, q):
                         b2 = cmd_bytes(c2)
                         if len(b2) >= 3 and b2[0] == 0x4A and b2[1] == 0x4E:
                             extras.append({'kind': 'deploy', 'list': b2[2], 'file': 'scenes.evt', 'line': c2['line']})
-                    scenes[sid] = {'messages': sc['messages'], 'runs': sc['runs'], 'extras': extras}
+                    shared = sorted(int(x[2:4]) for x in idx['chapter_scenes'].get(sid, ())
+                                    if x != name and x.startswith('ch') and x[2:4].isdigit())
+                    scenes[sid] = {'messages': sc['messages'], 'runs': sc['runs'], 'extras': extras, 'shared': shared}
     tt = p.table('talks')
     talks = [list(k[1:]) for k in (_talk_key(r) for r in (tt.rows if tt else [])) if k and k[0] == ch]
+    shared_msgs = {}                            # messages this chapter's own commands show that another file shows too
+    if ch >= 12:
+        for blk in evt_json(name):
+            for c in blk['cmds']:
+                k = c.get('msg')
+                if k:
+                    other = sorted({int(u['file'][2:4]) for u in idx['msg_uses'].get(k, []) if u.get('file') and u['file'] != name
+                                    and u['file'].startswith('ch')} | {int(x[2:4]) for u in idx['msg_uses'].get(k, []) if u.get('scene') is not None
+                                    for x in idx['chapter_scenes'].get(u['scene'], ()) if x.startswith('ch') and x != name})
+                    if other:
+                        shared_msgs[k] = other
     return {'ch': ch, 'title': CHAPTER_TITLES[ch] if ch < len(CHAPTER_TITLES) else name, 'file': name,
-            'blocks': evt_json(name), 'locations': locs, 'scenes': scenes,
-            'talks': talks if tt else None}
+            'blocks': evt_json(name), 'locations': locs, 'scenes': scenes, 'sharedMessages': shared_msgs,
+            'newChapter': new_chapter_info(ch), 'talks': talks if tt else None}
 
 
 def api_talkmenu(b, q):
@@ -3791,11 +3806,12 @@ def spare_scenes():
 
 
 def _comment(name, hexs):
-    if '@' in hexs:
+    if any(t.startswith('@') and not t.startswith('@L') for t in hexs.split()):
         op = int(hexs.split()[0], 16)
         nm = {0x0C: 'TEXT', 0x14: 'TEXT_WINDOW', 0x31: 'TALK', 0x32: 'TALK_SCENE'}.get(op, 'OP_%02X' % op)
         return '%-14s (new message)' % nm
-    b = bytes(int(x, 16) for x in hexs.split())
+    b = bytes(int(x, 16) if not x.startswith('@L') else 0 for x in ' '.join('00 00' if t.startswith('@L') else t
+                                                                         for t in hexs.split()).split())
     com = commenter()
     if name == 'scenes.evt':
         nm, note = com.sc(0, b)
@@ -4224,7 +4240,7 @@ def cmd_lists(c, idx):
 def loc_label(ch, n):
     lt = need_project().table('locations')
     for r in lt.rows if lt else []:
-        if r.get('chapter') == str(site_ch(ch)) and _num(r.get('index'), -1) == n:
+        if r.get('chapter') == str(loc_ch(ch)) and _num(r.get('index'), -1) == n:
             return (r.get('_castle_name') or f'castle {n}') if r.get('kind') == 'castle' else f'village {n}'
     return f'location {n}'
 
@@ -4732,25 +4748,25 @@ def api_losecond(b, q):
 
 # ---------------------------------------------------------------- Check my hack (1.4)
 def _check_text(text):
-    """Problems in one message: lines wider than the box, more than three lines before a button wait."""
+    """Problems in one message: lines wider than the box, more than three lines before a wait (a button
+    press, or a timed pause): the box shows three and scrolls up after a wait."""
     rom = rom_data()
     probs = []
-    t = re.sub(r'\{08\}\{04\}|\{08\}\{06\}\{00 29\}|\{0[67]\}', '\x01', text)     # new box / other speaker
+    t = re.sub(r'\{08\}\{04\}|\{08\}(?:\{06\})?\{00 29\}|\{0[67]\}', '\x01', text)    # new box / other speaker
     for page in t.split('\x01'):
-        lines = re.sub(r'\{08\}', '\x02', page).split('{02}')
-        n = 0
-        for ln in lines:
-            for part in ln.split('\x02'):
-                plain = re.sub(r'\{[0-9A-F ]+\}', '', part)
+        for seg in re.split(r'\{08\}|\{00 1D [0-9A-F]{2}\}', page):                 # waits
+            n = 0
+            for ln in seg.split('{02}'):
+                plain = re.sub(r'\{[0-9A-F ]+\}', '', ln)
                 w = 0
                 for c in plain:
                     k = fe4events._CH_INV.get(c)
                     w += rom[TEXT_WIDTHS + k - 0x10] if rom is not None and k is not None and 0x10 <= k < 0x100 else 6
                 if w > TEXT_BOX_WIDTH:
                     probs.append(f'a line is too wide for the box ("{plain[:40]}…")')
-            n += 1
-        if n > TEXT_BOX_LINES:
-            probs.append(f'{n} lines in one box (it shows 3)')
+                n += bool(plain.strip())
+            if n > TEXT_BOX_LINES:
+                probs.append(f'{n} lines before a wait (the box shows 3)')
     return probs
 
 
@@ -4859,8 +4875,9 @@ def project_check(try_build=False):
         d = p.dialogue()
         if not d:
             return
+        game = {t for k, t in d.text.items() if not k.startswith('N')}
         for k, t in d.text.items():
-            if not k.startswith('N'):
+            if not k.startswith('N') or t in game:      # an unchanged copy of the game's own text
                 continue
             for pr in _check_text(t):
                 where = d.where.get(k, '')
@@ -5116,7 +5133,7 @@ def api_wincond(b, q):
     holders = {k: names.get(sl, f'army slot {sl}') for k, sl in castle_holders(ch).items()}
     castles = [{'index': _num(r['index']), 'name': r.get('_castle_name') or f"castle {r['index']}", 'x': r.get('x'), 'y': r.get('y'),
                 'holder': holders.get(_num(r['index']), '')}
-               for r in (lt.rows if lt else []) if r.get('chapter') == str(site_ch(ch)) and r.get('kind') == 'castle']
+               for r in (lt.rows if lt else []) if r.get('chapter') == str(loc_ch(ch)) and r.get('kind') == 'castle']
     slots = _chapter_slots(ch)
     dep = chapter_deploy(ch)
     count = {}
@@ -5194,7 +5211,7 @@ SITE_FOOT = {'castle': (-1, -1, 1, 2), 'village': (-1, -1, 1, 0)}     # x0, y0, 
 
 def _site_rows(ch):
     lt = need_project().table('locations')
-    return sorted(((i, r) for i, r in enumerate(lt.rows) if r.get('chapter') == str(site_ch(ch))), key=lambda t: _num(t[1]['index']))
+    return sorted(((i, r) for i, r in enumerate(lt.rows) if r.get('chapter') == str(loc_ch(ch))), key=lambda t: _num(t[1]['index']))
 
 
 def _loc_refs(ch, loc):
@@ -5744,7 +5761,7 @@ def api_armies(b, q):
     locs = []
     lt = p.table('locations')
     for r in lt.rows if lt else []:
-        if str(r.get('chapter')) == str(site_ch(ch)):
+        if str(r.get('chapter')) == str(loc_ch(ch)):
             locs.append({'index': int(r['index']), 'kind': r.get('kind'), 'name': r.get('_castle_name') or '',
                          'x': r.get('x'), 'y': r.get('y')})
     lname = {l['index']: (l['name'] or 'castle %d' % l['index']) if l['kind'] == 'castle' else 'village %d' % l['index']
@@ -6219,6 +6236,36 @@ def new_chapter_info(ch):
     like, after = NCH.LIKE[ch], _num(r.get('after'), 0)
     return {'like': like, 'after': after, 'name': NCH.NAMES[ch], 'likeTitle': CHAPTER_TITLES[like].split(':')[0],
             'afterTitle': CHAPTER_TITLES[after].split(':')[0] if after < len(CHAPTER_TITLES) else str(after)}
+
+
+def _own_sites_for_new_chapters(p):
+    """Editors 2.5-2.6 left a new chapter's castles and villages as its template's; from 2.7 it has its own rows
+    in locations.csv (copies of the template's, which is what its game copy holds)."""
+    nt, lt = p.table('new_chapters'), p.table('locations')
+    if nt is None or lt is None:
+        return
+    have = {r.get('chapter') for r in lt.rows}
+    added = False
+    for r in nt.rows:
+        c, like = r.get('chapter'), r.get('like')
+        if c and like and c not in have:
+            lt.rows.extend({**x, 'chapter': c} for x in [x for x in lt.rows if x.get('chapter') == like])
+            added = True
+    if added:
+        lt.dirty = True
+        p.save()
+
+
+def loc_ch(ch):
+    """The chapter whose rows of locations.csv a chapter shows: its own; a new chapter made before 2.7 (no rows of
+    its own yet) shows its template's, which is what its game copy holds."""
+    import fe4newchapter as NCH
+    if ch < NCH.FIRST_NEW:
+        return ch
+    t = need_project().table('locations')
+    if t is not None and any(r.get('chapter') == str(ch) for r in t.rows):
+        return ch
+    return site_ch(ch)
 
 
 def site_ch(ch):
@@ -6852,6 +6899,17 @@ def api_newarmy(b, q):
 JUMP_OPS = {0x02, 0x03, 0x04, 0x05, 0x06}
 
 
+def _own_opening(ch, sid):
+    """A new chapter changing its opening first gets its own copy of the scene (its own undo step), so the
+    chapter it copies keeps its opening."""
+    import fe4newchapter as NCH
+    if ch in NCH.LIKE:
+        name = chapter_file(ch)
+        if any(x != name for x in story_index()['chapter_scenes'].get(sid, ())):
+            return api_ownscene({'ch': ch, 'scene': sid}, {})['scene']
+    return sid
+
+
 def _opening_scene(ch):
     name = chapter_file(ch)
     for blk in need_project().evt(name).blocks():
@@ -6947,6 +7005,8 @@ def api_opening(b, q):
     sid = _opening_scene(ch)
     if sid is None:
         raise ValueError('This chapter\'s opening runs no scene the editor can change.')
+    if b:
+        sid = _own_opening(ch, sid)
     if not b:
         steps, complex_ = _opening_steps(sid)
         lists = [{'list': k, 'when': v.get('when', '')} for k, v in sorted(chapter_lists(ch).items())]
@@ -7110,6 +7170,7 @@ def trigger_scene_ops(ch, when, cmds, ops):
         sid = _opening_scene(ch)
         if sid is None:
             raise ValueError('This chapter\'s opening runs no scene the editor can add to.')
+        sid = _own_opening(ch, sid)
         blk = story_index()['scenes'][sid]['block']
         endc = next((c for c in reversed(blk['cmds']) if cmd_bytes(c)[:2] == b'\xff\xff'), None)
         if endc is None:
@@ -7161,6 +7222,40 @@ def api_arrival(b, q):
     return {'ok': True, 'when': words, 'lists': ops.get('_lists', [])}
 
 
+def _free_own_scenes(p, name):
+    """Ops that give back what a deleted new chapter had to itself: scenes only its events file starts (made
+    its own with "Make it this chapter's own") go back to spare scenes, and new messages nothing else uses go."""
+    if not name:
+        return []
+    idx = story_index()
+    run_by_scenes = set()
+    for sc in idx['scenes'].values():
+        run_by_scenes |= set(sc['runs'])
+    f = p.evt('scenes.evt')
+    ops, gone = [], list(p.evt(name).lines)
+    blocks = []
+    for sid, users in idx['chapter_scenes'].items():
+        if set(users) == {name} and sid not in run_by_scenes and sid in idx['scenes']:
+            cmds = idx['scenes'][sid]['block']['cmds']
+            if len(cmds) > 1 or cmds[0]['hex'] != 'FF FF':
+                blocks.append(cmds)
+    for cmds in sorted(blocks, key=lambda cs: -cs[0]['line']):     # bottom up: line numbers stay right
+        a, z = cmds[0]['line'], cmds[-1]['line'] + 1
+        old = f.lines[a:z]
+        gone += old
+        ops.append(('lines', 'scenes.evt', a, old, ['%s: %-24s ; END' % (cmds[0]['addr'], 'FF FF')]))
+    d = p.dialogue()
+    keys = set(re.findall(r'@(N\d{5})', '\n'.join(gone)))
+    if keys and d:
+        freed = {('scenes.evt', i) for cs in blocks for i in range(cs[0]['line'], cs[-1]['line'] + 1)}
+        rest = '\n'.join(l for fn in p.evt_files() if fn != name
+                         for i, l in enumerate(p.evt(fn).lines) if (fn, i) not in freed)
+        for k in sorted(keys):
+            if '@' + k not in rest and k in d.text:
+                ops.append(('msgdel', k, d.where[k], d.text[k]))
+    return ops
+
+
 def api_newchapter(b, q):
     """Add a new chapter (12-17) as one undo step: a copy of a second-generation chapter ("like", 6-10), played
     after the chapter "after" (6-10 or another new chapter).  It gets its own events file (with its own copies
@@ -7206,7 +7301,7 @@ def api_newchapter(b, q):
         mf = next((f for f in p.map_files() if f.startswith('ch%02d_' % c)), None)
         if mf:
             ops.append(('file', 'maps/' + mf, p.file_text('maps/' + mf), None))
-        for tn, key in (('music', 'index'), ('map_sizes', 'chapter')):
+        for tn, key in (('music', 'index'), ('map_sizes', 'chapter'), ('locations', 'chapter')):
             tt = p.table(tn)
             for k in reversed(range(len(tt.rows) if tt else 0)):
                 r = tt.rows[k]
@@ -7216,6 +7311,7 @@ def api_newchapter(b, q):
         if c in titles:                                  # its title card
             rest = {k: v for k, v in titles.items() if k != c}
             ops.append(('blob', fe4chaptitle.FILE, p.blob(fe4chaptitle.FILE).data, fe4chaptitle.dump(rest)))
+        ops += _free_own_scenes(p, name)
         k = next(i for i, r in enumerate(t.rows) if r.get('chapter') == str(c))
         ops.append(('rows', 'new_chapters', k, [dict(t.rows[k])], []))
         p.edit(ops)
@@ -7283,6 +7379,11 @@ def api_newchapter(b, q):
     words = list(m.words) if m else fe4maps.load_map(rom, like)
     csv_text = '\n'.join(','.join(str(v) for v in words[r:r + 64]) for r in range(0, len(words), 64)) + '\n'
     ops.append(('file', 'maps/ch%02d_ch%02d.csv' % (c, c), None, csv_text))
+    # its castles and villages: its own copies (the build gives it its own records)
+    lt = p.table('locations')
+    if lt is not None:
+        rows = [{**r, 'chapter': str(c)} for r in lt.rows if r.get('chapter') == str(like)]
+        ops.append(('rows', 'locations', len(lt.rows), [], rows))
     # songs, and the map size if the project changed the template's
     mt = p.table('music')
     if mt is not None:
@@ -7296,6 +7397,92 @@ def api_newchapter(b, q):
     p.edit(ops)
     sync_new_chapters(p)
     return {'ok': True, 'ch': c, 'lists': {str(k): v for k, v in copies.items()}}
+
+
+def _with_token(toks, pos, tok, width):
+    """The tokens with the `width` bytes at byte position pos replaced by one token (@Nxxxxx or @Lk)."""
+    out, at, i = [], 0, 0
+    while i < len(toks):
+        t = toks[i]
+        n = 3 if t.startswith('@N') or (t.startswith('@') and not t.startswith('@L')) else 2 if t.startswith('@L') else 1
+        if at == pos:
+            out.append(tok)
+            skip = 0
+            while skip < width and i < len(toks):
+                t2 = toks[i]
+                skip += 3 if t2.startswith('@') and not t2.startswith('@L') else 2 if t2.startswith('@L') else 1
+                i += 1
+            at += width
+            continue
+        out.append(t)
+        at += n
+        i += 1
+    return out
+
+
+def api_ownscene(b, q):
+    """A new chapter's own copy of something it shares with the chapter it copies, as one undo step:
+    {ch, scene}: a scene its events run (the copy shows copies of the scene's messages, and the chapter's
+    events run the copy); {ch, file, line}: a message one of its own commands shows."""
+    import fe4newchapter as NCH
+    p = need_project()
+    ch = int(b.get('ch', -1))
+    if ch not in NCH.LIKE:
+        raise ValueError('Only chapters you added share scenes with another chapter.')
+    name = next((f for f in p.evt_files() if f.startswith('ch%02d_' % ch) and 'unused' not in f), None)
+    d = p.dialogue()
+    if name is None or d is None:
+        raise ValueError('This chapter has no events file or the project no dialogue.txt.')
+    ops = {'list': []}
+    f = p.evt(name)
+    if 'scene' not in b:                         # one message of the chapter's own commands
+        line = int(b['line'])
+        c = next((c for blk in f.blocks() for c in blk['cmds'] if c['line'] == line), None)
+        refs = message_refs(name, cmd_bytes(c), c['hex'].split()) if c else []
+        if not refs or refs[0][0] not in d.text:
+            raise ValueError('That line shows no message.')
+        nk = new_message_op(d.text[refs[0][0]], f'chapter {ch}', ops)
+        toks = _with_token(c['hex'].split(), 2, '@' + nk, 3)
+        hexs = ' '.join(toks)
+        ops['list'].append(('lines', name, line, [f.lines[line]], ['%s: %-24s ; %s' % (c['addr'], hexs, _comment(name, hexs))]))
+        p.edit(ops['list'])
+        return {'ok': True, 'key': nk}
+    sid = int(b['scene'])
+    idx = story_index()
+    sc = idx['scenes'].get(sid)
+    if sc is None:
+        raise ValueError(f'No scene {sid}.')
+    cmds = sc['block']['cmds']
+    at = {c['addr']: k for k, c in enumerate(cmds) if c.get('addr')}
+    bank = int(cmds[0]['addr'], 16) & 0xFF0000 if cmds and cmds[0].get('addr') else 0
+    new_cmds = []
+    for c in cmds:
+        toks = c['hex'].split()
+        bb = cmd_bytes(c)
+        refs = message_refs('scenes.evt', bb, toks)
+        if refs and refs[0][0] in d.text:
+            pos = 1 if bb[0] in (0x0C, 0x14) else 3
+            toks = _with_token(toks, pos, '@' + new_message_op(d.text[refs[0][0]], f'scene {sid} for chapter {ch}', ops), 3)
+        for pos, kind in fe4asm.jumps_sc(bb):  # a jump inside the scene goes to the copy's own command
+            t = '%06X' % (bank | bb[pos] | bb[pos + 1] << 8)
+            if kind == 'abs' and t in at:
+                toks = _with_token(toks, pos, '@L%d' % at[t], 2)
+        new_cmds.append(' '.join(toks))
+    new_sid = new_scene_ops(new_cmds, ops)
+    n = 0
+    for blk in f.blocks():
+        for c in blk['cmds']:
+            if sid in scene_refs(name, cmd_bytes(c)):
+                toks = c['hex'].split()
+                toks = _with_token(_with_token(toks, 2, '%02X' % (new_sid & 0xFF), 1), 3, '%02X' % (new_sid >> 8), 1)
+                hexs = ' '.join(toks)
+                ops['list'].append(('lines', name, c['line'], [f.lines[c['line']]],
+                                    ['%s: %-24s ; %s' % (c['addr'], hexs, _comment(name, hexs))]))
+                n += 1
+    if not n:
+        raise ValueError(f'Scene {sid} isn\'t run by this chapter\'s own events (a scene it starts from another scene stays shared).')
+    p.edit(ops['list'])
+    return {'ok': True, 'scene': new_sid}
 
 
 def api_newclass(b, q):
@@ -7469,7 +7656,7 @@ def api_newchar(b, q):
 API = {('GET', 'session'): api_session, ('GET', 'changes'): api_changes, ('POST', 'changesundo'): api_changes_undo,
        ('POST', 'restore'): api_restore, ('GET', 'searchindex'): api_searchindex, ('POST', 'ping'): api_ping, ('GET', 'table'): api_table,
        ('POST', 'tables'): api_tables, ('POST', 'set'): api_set, ('POST', 'undo'): api_undo,
-       ('GET', 'chaptitle'): api_chaptitle, ('POST', 'sites'): api_sites, ('POST', 'newchar'): api_newchar, ('POST', 'newclass'): api_newclass, ('POST', 'newchapter'): api_newchapter, ('POST', 'newarmy'): api_newarmy, ('POST', 'arrival'): api_arrival, ('GET', 'opening'): api_opening, ('POST', 'opening'): api_opening, ('POST', 'chaptitle'): api_chaptitle_set, ('GET', 'captions'): api_captions, ('GET', 'storypics'): api_storypics, ('GET', 'openings'): api_openings, ('POST', 'openings'): api_openings, ('POST', 'openingpic'): api_openingpic, ('POST', 'storypics'): api_storypics, ('POST', 'captions'): api_captions,
+       ('GET', 'chaptitle'): api_chaptitle, ('POST', 'sites'): api_sites, ('POST', 'newchar'): api_newchar, ('POST', 'newclass'): api_newclass, ('POST', 'newchapter'): api_newchapter, ('POST', 'ownscene'): api_ownscene, ('POST', 'newarmy'): api_newarmy, ('POST', 'arrival'): api_arrival, ('GET', 'opening'): api_opening, ('POST', 'opening'): api_opening, ('POST', 'chaptitle'): api_chaptitle_set, ('GET', 'captions'): api_captions, ('GET', 'storypics'): api_storypics, ('GET', 'openings'): api_openings, ('POST', 'openings'): api_openings, ('POST', 'openingpic'): api_openingpic, ('POST', 'storypics'): api_storypics, ('POST', 'captions'): api_captions,
        ('POST', 'redo'): api_redo, ('POST', 'save'): api_save, ('POST', 'open'): api_open,
        ('POST', 'rom'): api_set_rom, ('POST', 'new'): api_new_project, ('GET', 'job'): api_job,
        ('POST', 'build'): api_build, ('GET', 'battleanims'): api_battleanims, ('GET', 'battleinfo'): api_battleinfo,

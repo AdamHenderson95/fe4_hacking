@@ -315,7 +315,7 @@ def apply_project(rom, proj, space=None, far=None):
     changes += len(NC.add(rom, NEW_CLASSES, space, far, NC.battle_rows(proj, BATTLE_GAME_ROWS)))  # before the tables
     new_chapters = NCH.read(proj)
     NCH.set_project(new_chapters)
-    changes += len(NCH.add(rom, new_chapters, far))           # before events and maps: they fill the new ones in
+    changes += len(NCH.add(rom, new_chapters, far, space))           # before events and maps: they fill the new ones in
     added = _add_units(rom, proj, space)
     changes += len(added)
     for tname, (rows_fn, fields) in L.TABLES.items():

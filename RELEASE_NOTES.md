@@ -1,3 +1,25 @@
+# Builder of the Holy War 2.7
+
+New chapters become their own.
+
+### New
+- **Castles and villages:** a new chapter has its own. Move, add or remove them on its map without touching the
+  chapter it copies. (Projects made with 2.5 or 2.6 get them the first time they're opened.)
+- **Scenes:** on Events, a scene or message a new chapter still shares with the chapter it copies says so, with
+  **Make it this chapter's own**: the chapter gets its own copy, and its words can then change on their own.
+  Changing a new chapter's opening on Maps makes its own copy by itself.
+
+### Fixed
+- A game saved inside a new chapter made the title screen hang. Saves in new chapters now show the chapter's name
+  in the save list and load back into the chapter.
+- Deleting a new chapter gives back the scenes and messages it had made its own.
+- **Check my hack** no longer warns about game text copied unchanged, and counts lines the way the game shows
+  them: the box scrolls after each wait, so only more than three lines before a wait is a problem.
+
+Download **BuilderOfTheHolyWar-2.7.zip**. The PC port is still 1.1.1.
+
+---
+
 # Builder of the Holy War 2.6
 
 New chapters get their own title card and name.

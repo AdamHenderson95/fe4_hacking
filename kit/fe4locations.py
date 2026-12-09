@@ -65,9 +65,16 @@ def castle_name(rom, cid):
     return L.decode(rom[a + 8:a + 16]) if cid < 0x40 else ''
 
 
+def chapter_count(rom):
+    """12, or more in a ROM built with new chapters (fe4newchapter: each has its own info block)."""
+    import fe4newchapter as NCH
+    return NCH.chapter_count(rom)
+
+
 def info_block(rom, ch):
     """(snes address, file offset) of a chapter's info block."""
-    a = _p24(rom, INFO_TABLE + 3 * ch)
+    import fe4newchapter as NCH
+    a = _p24(rom, snes_to_file(NCH.info_table(rom)) + 3 * ch)
     return a, snes_to_file(a)
 
 
@@ -78,7 +85,7 @@ def records(rom):
 
 def _records(rom):
     out = []
-    for ch in range(CHAPTERS):
+    for ch in range(chapter_count(rom)):
         a, fo = info_block(rom, ch)
         bank = a & 0xFF0000
         lf = snes_to_file(bank | _w(rom, fo))
@@ -257,12 +264,12 @@ def apply(rom, path, space=None):
             key = (int(row['chapter']), int(row['index']))
         except (ValueError, KeyError) as e:
             raise SystemExit(f'{path}:{ln}: {e}')
-        if not 0 <= key[0] < CHAPTERS:
+        if not 0 <= key[0] < chapter_count(rom):
             raise SystemExit(f'{path}:{ln}: no chapter {key[0]}')
         if key in rows:
             raise SystemExit(f'{path}:{ln}: location {key[1]} of chapter {key[0]} is listed twice')
         rows[key] = (ln, row)
-    for ch in range(CHAPTERS):
+    for ch in range(chapter_count(rom)):
         idx = sorted(i for c, i in rows if c == ch)
         old_n = sum(1 for c, _ in recs if c == ch)
         if not idx and old_n:

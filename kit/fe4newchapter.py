@@ -41,6 +41,8 @@ WORD_TABLES = {'first_song': 0x81AB07, 'phase_song': 0x81AA11, 'opening_song': 0
                'opening_timer': 0x91F843, 'narration': 0x91D6AE}
 NAME_AT = 0x91AB91         # PHP / LDX #0 / STA $7E8B88: the chapter's name for the save screen
 SLOT = 32                  # a name: $09, Naga text, $01
+TITLE_AT = 0x91ACE2        # ASL / TAX / LDA #$5000 / STA $25 / LDA $8D9BF6,X / STA $24 / RTL: a chapter's title text
+LABEL_AT = 0x91AC96        # CMP #$000B / BCS: the label before a save slot's turn
 
 
 def _l(rom, snes):
@@ -194,8 +196,43 @@ def export(path, rom=None):
         w.writerows(rows)
 
 
-def add(rom, chapters, far):
-    """chapters: [{chapter, after, like}], numbered 12, 13, ... with no gaps.  Returns the new numbers."""
+def _copy_info(rom, info, space):
+    """A copy of a chapter info block ($86:C760 entry) with its own castle/village list, records and armory
+    stock lists, in the block's bank (its word pointers point into that bank).  The other parts (arena,
+    the undecoded ones) stay shared."""
+    bank = info & 0xFF0000
+    w = lambda a: _get(rom, a, 2)[0] | _get(rom, a, 2)[1] << 8      # noqa: E731
+    head = bytearray(_get(rom, info, 10))
+    lst = bank | w(info)
+    n = _get(rom, lst, 1)[0]
+    ptrs = []
+    for i in range(n):
+        rec = bank | w(lst + 1 + 2 * i)
+        size = 8 if _get(rom, rec + 2, 1)[0] == 0 else 5
+        data = bytearray(_get(rom, rec, size))
+        if size == 8 and (data[6] | data[7] << 8):
+            stock = bank | data[6] | data[7] << 8
+            k = 0
+            while _get(rom, stock + k, 2) != b'\xff\xff':
+                k += 1
+            fo, sn = space.alloc(bank, k + 2)
+            rom[fo:fo + k + 2] = _get(rom, stock, k + 2)
+            data[6], data[7] = sn & 0xFF, sn >> 8 & 0xFF
+        fo, sn = space.alloc(bank, size)
+        rom[fo:fo + size] = data
+        ptrs.append(sn & 0xFFFF)
+    ldata = bytes([n]) + b''.join(p.to_bytes(2, 'little') for p in ptrs)
+    fo, sn = space.alloc(bank, len(ldata))
+    rom[fo:fo + len(ldata)] = ldata
+    head[0:2] = (sn & 0xFFFF).to_bytes(2, 'little')
+    fo, sn = space.alloc(bank, len(head))
+    rom[fo:fo + len(head)] = head
+    return sn
+
+
+def add(rom, chapters, far, space=None):
+    """chapters: [{chapter, after, like}], numbered 12, 13, ... with no gaps.  space: fe4lib.BankSpace, for each
+    new chapter's own castles and villages (in its template's chapter info bank).  Returns the new numbers."""
     if not chapters:
         return []
     chapters = sorted(chapters, key=lambda c: c['chapter'])
@@ -262,6 +299,9 @@ def add(rom, chapters, far):
             h = far.alloc(size)
             _put(rom, h, bytes(data))
             _put(rom, at, h.to_bytes(3, 'little'))
+        if space is not None:                   # its own castles and villages
+            at = tables['info'] + 3 * ch
+            _put(rom, at, _copy_info(rom, _l(rom, at), space).to_bytes(3, 'little'))
 
     # word tables
     for name, op in WORD_TABLES.items():
@@ -333,4 +373,26 @@ def add(rom, chapters, far):
     _put(rom, nm, h)
     _put(rom, code + 0x2A, tbl.to_bytes(3, 'little'))       # +0x2A: the name slots' table
     _put(rom, NAME_AT, bytes([0x5C]) + nm.to_bytes(3, 'little'))
+    # the save slots on the title screen and the Save Game screen: $91:ABEE puts the label ($91:AC96: Prologue,
+    # "Ch. N:", or "Endgame:" from 11 on) and the turn, $91:AC79 -> $91:ACE2 the title from the word table
+    # $8D:9BF6, 12 entries.  A save made in a new chapter read past that table and the title screen hung.
+    # New chapters: no label, their own name.
+    assert _get(rom, TITLE_AT, 14)[:7] == bytes.fromhex('0aaaa9005085 25'.replace(' ', ''))
+    orig = _get(rom, TITLE_AT, 14)
+    t2 = far.alloc(40)
+    h2 = bytes([0xC9, 0x0C, 0x00, 0xB0, len(orig)]) + orig
+    h2 += bytes([0x38, 0xE9, 0x0C, 0x00, 0x0A, 0x0A, 0xAA, 0xBF]) + (tbl + 1).to_bytes(3, 'little') + bytes([0x85, 0x25, 0xBF])
+    h2 += tbl.to_bytes(3, 'little') + bytes([0x85, 0x24, 0x6B])
+    _put(rom, t2, h2)
+    _put(rom, TITLE_AT, bytes([0x5C]) + t2.to_bytes(3, 'little'))
+    assert _get(rom, LABEL_AT, 5) == bytes.fromhex('c90b00b02e')
+    empty = far.alloc(2)
+    _put(rom, empty, b'\x09\x01')
+    t3 = far.alloc(40)
+    h3 = bytes([0xC9, 0x0C, 0x00, 0x90, 0x0E,
+                0xA9]) + (empty >> 8).to_bytes(2, 'little') + bytes([0x85, 0x25, 0xA9]) + (empty & 0xFFFF).to_bytes(2, 'little')
+    h3 += bytes([0x85, 0x24, 0x5C, 0xD3, 0xAC, 0x91,
+                 0xC9, 0x0B, 0x00, 0x90, 0x04, 0x5C, 0xC9, 0xAC, 0x91, 0x5C, 0x9B, 0xAC, 0x91])
+    _put(rom, t3, h3)
+    _put(rom, LABEL_AT, bytes([0x5C]) + t3.to_bytes(3, 'little') + b'\xEA')
     return nums

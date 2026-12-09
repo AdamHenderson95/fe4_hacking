@@ -225,6 +225,20 @@ function png(w, h, f) {
   await p.screenshot({ path: `${shots}/newchapter_title.png` });
   await p.click('.modal .btn-gilt:has-text("Save")'); await p.waitForTimeout(2000);
   if (await p.$('.modal input[aria-label="Title"]')) { problems.push('New chapter: the title card did not save'); await p.keyboard.press('Escape'); }
+  // its events: a scene it shares with chapter 8 becomes its own
+  await p.evaluate(t => { location.hash = t + '/events'; }, token); await p.waitForTimeout(2500);
+  await p.selectOption('.evside select[aria-label="Chapter"]', '12').catch(() => problems.push('New chapter: not on the Events page'));
+  await p.waitForTimeout(2500);
+  const firstRow = p.locator('.evlist button.evitem').first();
+  await firstRow.click().catch(() => {}); await p.waitForTimeout(1500);
+  const own = p.locator('.evshared button').first();
+  if (await own.count()) {
+    const before = await p.locator('.evshared').count();
+    await own.click(); await p.waitForTimeout(3000);
+    await p.screenshot({ path: `${shots}/newchapter_ownscene.png` });
+    if ((await p.locator('.evshared').count()) >= before) problems.push('New chapter: "Make it this chapter\'s own" left the scene shared');
+  } else problems.push('New chapter: no shared scene shown on its first event');
+  await p.evaluate(t => { location.hash = t + '/maps'; }, token); await p.waitForTimeout(2500);
   await p.click('.mtools button:has-text("Chapters…")'); await p.waitForTimeout(1200);
   await p.click('.modal.chdlg .chorder button:has-text("Delete")'); await p.waitForTimeout(2500);
   if ((await p.$$('.modal.chdlg .chorder li.isnew')).length) problems.push('New chapter: Delete left it');

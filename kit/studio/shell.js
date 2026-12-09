@@ -516,7 +516,7 @@ export async function openChapters(onDone) {
     name.addEventListener('keydown', e => { if (e.key === 'Enter') add.click(); });
     box.replaceChildren(
       h('h2', {}, 'Chapters'),
-      h('p', { class: 'hint' }, 'The order the game plays them in. A new chapter starts as a copy of one of chapters 6-10, with its own events, map, units and songs, and the name you give it on the save screen; give it a title card with Chapter title… on Maps. Its castles, villages and map tiles are those of the chapter it copies. New chapters go in the second generation, before the Final Chapter.'),
+      h('p', { class: 'hint' }, 'The order the game plays them in. A new chapter starts as a copy of one of chapters 6-10, with its own events, map, units and songs, and the name you give it on the save screen; give it a title card with Chapter title… on Maps. Its castles and villages start as copies of that chapter’s; its map tiles, armies and scenes are that chapter’s. New chapters go in the second generation, before the Final Chapter.'),
       h('ol', { class: 'chorder' }, chapters.map(c => h('li', { class: c.new ? 'isnew' : '' },
         h('span', {}, c.title), c.new ? h('span', { class: 'chtag' }, 'new') : null,
         c.ch === newest ? h('button', { class: 'btn btn-line btn-small', title: 'Delete this chapter (its events, map and its own deploy lists)', onclick: async () => {

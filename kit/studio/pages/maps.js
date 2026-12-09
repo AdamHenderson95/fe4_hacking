@@ -128,7 +128,7 @@ export async function mapsPage(root) {
     const te = palette.querySelector('.mtile-edit'); if (te) te.hidden = !!nc;
     newNote.hidden = !nc;
     newNote.textContent = nc ? `${nc.name} is a chapter you added (chapter ${M.ch}): a copy of ${nc.likeTitle}, played after ${nc.afterTitle}. `
-      + `Paint its map, place its units and change its events here, and give it its own title card with Chapter title…; its castles, villages and map tiles are ${nc.likeTitle}'s.` : '';
+      + `Paint its map, move or add its castles and villages, place its units, change its events and give it a title card with Chapter title…; its map tiles are ${nc.likeTitle}'s.` : '';
     atlas = await loadImage(`/gfx/tiles/${st.ch}.png${M.tilesVer && M.tilesVer !== 'rom' ? '?c=' + M.tilesVer : ''}`);
     view.classList.remove('loading');
     const used = [...new Set(M.terrain)].sort((a, b) => a - b);

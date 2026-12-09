@@ -1155,3 +1155,5 @@ textarea.fe4box.bad { border-color: #E1606F; }
 .chtag { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--gilt-dark, #7a5a14); }
 .btn-small { padding: 2px 10px; font-size: 12px; margin-left: auto; }
 .mnewch { margin: 0 0 10px; padding: 8px 12px; background: color-mix(in srgb, var(--gilt, #b8892d) 12%, transparent); border-radius: 8px; }
+.evshared { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 6px 0; padding: 6px 10px; border-radius: 8px;
+  background: color-mix(in srgb, var(--gilt, #b8892d) 12%, transparent); font-size: 13px; }
