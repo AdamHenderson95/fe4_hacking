@@ -373,6 +373,12 @@ and 785 messages, with every script decoded to its end.
 ### 1. Chapter event VM (`$86:83D8`)
 
 - **Dispatch:** an opcode byte goes through a 121-entry table at `$86:83FA`.
+- **Data bank:** the VM runs with DB = the script's bank and the handlers keep their state at `$0EAB`–`$0EBF`
+  and so on through it, so a script must sit where `$0000-$1FFF` is RAM: banks `$80-$BF` (`$00-$3F`). The kit
+  puts a chapter script that outgrows its bank, and every new chapter's scripts, in the upper half of a free bank
+  `$70-$7D` and points at it through the `$30-$3D` mirror (2.8; at `$70:xxxx` a condition's `STX $0EB6` went to
+  ROM). V: a copy of chapter 8 with its scripts at `$30:8000` plays as chapter 8 through its enemies' phase. Scenes read
+  through long pointers and can be anywhere.
   A script ends at word `$FFFF`.
 - **Skip mode:** handlers entered with carry set just step over their
   arguments. The decoder runs each handler that way on a 65816 emulator to
@@ -1149,6 +1155,11 @@ adds working Armory and Arena buttons to the Prologue.
 | +5 | → location indices the army holds (words, `$FFFF`), claimed at setup (`$84:BC21`) |
 | +7 | → AI programs (ptr24 each, `$FFFF`) |
 
+- **Own AI programs (2.8):** a block `== army N orders k @addr` in `ai_orders.evt` with N past the game's armies
+  is assembled as a new program (jumps inside it are moved with it) and takes the place of program k of the army
+  `orders_like` names. The copies go in the upper half of a free bank, addressed through the `$30-$3D` mirror
+  (RAM at `$0000-$1FFF`, as for chapter scripts); the new army's record, program list, members and castles go in
+  one bank together, banks `$81`-`$8A` with `$86` last (chapter info, talks and scripts need its room).
 - **New armies (1.2):** the only reader of the army table is `$86:C55A`
   (`LDA $86:C786,X` for the bank, `LDA $86:C784,X` for the pointer), so the
   table moves to free space with new entries after the 72 (followed by
@@ -1823,6 +1834,7 @@ watch over New Game → Prologue → chapter 1 → chapter 2):
 | world-map highlight | `$91:AB91` (`CMP #$000C`, other path past 11) | — |
 | gen-2 rules | about 20 `CMP #$0006` (chapter ≥ 6 = second generation), `== 6` the transition | — |
 | ending | `$81:B2AF`/`B2E7`, `$84:B936` (`== 11`): no Save Game screen, the ending follows | — |
+| event flags of a named chapter | `$86:821F` (A = chapter) finds that chapter's flag block in the list at `$7E:52B7` (each block starts with its chapter word); scene command `$08 cc ff` (handler `$91:BE69`, then `$86:9A50` tests flag ff), the talk list (`$86:8294`), `$87:D13A`/`$87:D150` and `$91:CB8D`/`$91:CBB5` ask it | `$86:81FD`, `$86:8298` and the others named |
 
 **New chapters** (`fe4newchapter.py`, `new_chapters.csv`: chapter, after, like, name): numbered 12–17, each a copy
 of a second-generation chapter (6–10) and played after chapter 6–10 or another new chapter, so the gen-2 checks
@@ -1842,6 +1854,17 @@ empty label, so a save slot reads "(001) The New Road". V: saved from the map me
 60 edited cells in `$7F:2400`). Castles and villages (2.7): each new chapter gets its own chapter info block in its
 template's bank (header + list + records + armory stock lists; the arena and undecoded parts stay shared); V: a
 castle moved two cells in the copy only, and A on the start castle tile opens the map menu instead of the castle.
+Arena (2.8): the info block copy has its own arena table and lists too. Armies (2.8): the editor gives a new
+chapter copies of the armies its opening sets up (new army records, each with its own copies of the AI programs:
+see *New armies* for the `ai_orders.evt` blocks), and points the copy of event `$4A nn` (`$86:913F`: walks deploy
+list nn through `$84:88EC`, the AI's set-up of that list's units) at the chapter's own copy of the list. Event
+flags (2.8): the template's scripts, scenes and talks name the template when they ask for a flag (chapter 8's opening
+scene 292 tests `08 08 2D` and `08 08 2E`), but a new chapter's flags are kept under its own number, so in chapter
+12 those tests failed and the opening took the other branch (units walked out differently from frame 24675 of the
+test movie). `$86:821F` now jumps to a hook: with chapter ≥ 12 playing, a request for its template's flags gets
+its own. V (lsrun, `mvA` movie then ending the turn): an editor-made copy of chapter 8 with its own armies, AI
+programs, castles and arena gives the same frames as chapter 8 through 40,000 frames and through its enemies'
+first phase.
 V: a copy of chapter 8 with chapter 9's title picture shows "For Whose Sake" alone on its card when reached from
 chapter 6's Save Game screen; `$91:AB91` with A = 12 gives "The New Road". After the tile changes a new chapter's map header takes its template's tiles, palettes and
 terrain (`sync_graphics`). The editor gives it its own events file (its own copies of the deploy lists its

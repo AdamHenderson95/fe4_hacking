@@ -1,6 +1,6 @@
 # fe4kit: FE4 hacking toolkit (Project Naga ROM)
 
-**Builder of the Holy War 2.7** (1.0 was the first public release; test
+**Builder of the Holy War 2.8** (1.0 was the first public release; test
 builds were numbered up to v57, and the "kit vNN" notes below refer to those).
 1.1 added right-click cards on the Maps page for placing units, reinforcements
 and events, danger zones, and testing a chapter in the PC port. 1.2 adds what
@@ -33,8 +33,9 @@ things you opened, and shows new users around once. 2.4 adds **new classes**
 (up to 8, each starting as a copy of one of the game's) and shows what every
 enemy's stats will be, worked out the way the game does it. 2.5 adds **new
 chapters** (up to 6, played in the second generation before the Final
-Chapter); 2.6 gives them their own title card and save-screen name, and 2.7
-their own castles and villages, scenes when you want them, and working saves. Free software
+Chapter); 2.6 gives them their own title card and save-screen name, 2.7
+their own castles and villages, scenes when you want them, and working saves,
+and 2.8 their own armies (with their AI) and arena. Free software
 under the MIT license (`licenses/`).
 
 Make hacks and randomized games of Fire Emblem: Genealogy of the Holy War
@@ -1461,14 +1462,20 @@ in `locations.csv`; move, add or remove them on its map). Its scenes start
 shared with the template: on Events, a scene or message the new chapter shares
 says so, with **Make it this chapter's own**, which gives the chapter a copy (and
 copies of the messages it shows) so its words can change on their own; changing
-a new chapter's opening on Maps does that by itself. Its armies and map tiles
-are the template's. Saving in a new chapter and loading the save from the title
+a new chapter's opening on Maps does that by itself. Its armies are its own
+(2.8: new rows of `armies.csv`, with their own copies of the AI programs in
+`ai_orders.evt`, so changing an army's castles or orders on Armies & AI leaves
+the template alone), and so is its arena (2.8: its own rows of `arena.csv`). Its
+map tiles are the template's. The event flags the shared scenes and talks ask
+about (they name the template) are the new chapter's own, so they work in it as
+they do in the template (2.8; before, a copy of chapter 8 took the wrong branch
+in its opening scene). Saving in a new chapter and loading the save from the title
 screen work (2.7 fixed the title screen hanging on such a save). In the project, `new_chapters.csv` lists them (`chapter,after,like,
 name`). New chapters go in the second generation because the game treats every
 chapter from 6 on as the second generation, and before the Final Chapter because
 the ending follows it. Only the newest can be deleted. How the game is changed:
 ROM_MAP.md, "Everything the game looks up by chapter number". Verified in the
-emulator: a copy of chapter 8 plays exactly as chapter 8; a copy of chapter 9 put
+emulator: a copy of chapter 8 plays exactly as chapter 8, its armies' turn included; a copy of chapter 9 put
 after chapter 6 opens from chapter 6's Save Game screen; an edited copy shows its
 own map and its own units.
 
@@ -1500,8 +1507,13 @@ Power, Magic, Skill or Speed ring adds 5, and holy blood adds its bonus). Balanc
 **New armies (1.2).** Rows in `armies.csv` past army 71 are new armies: `name`
 (a castle name), `unk1`/`unk2` (copy them from an army on the same side) and
 `orders_like` (an existing army whose AI programs it uses; they are shared,
-so changing one changes both). The build moves the army table to free space
-and points the game's lookup (`$86:C55A`) at it. A chapter uses an army when
+so changing one changes both). Since 2.8 a new army can have programs of its
+own: blocks `== army N orders k @addr` in `ai_orders.evt` for an army N past
+71 are laid out as new programs (the address names the bank and where the
+copied commands came from; jumps inside the block follow it), and take the
+place of program k of `orders_like`. **+ New army** and new chapters write such
+copies, so their armies' orders change on their own. The build moves the army
+table to free space and points the game's lookup (`$86:C55A`) at it. A chapter uses an army when
 its opening sets it into a slot: `4B slot army`, its relations to the other
 slots (`4D 01 a b` enemies, `4D 02 a b` allies) and `50 slot 00 00 00 00`.
 The **+ New army** button on the Armies & AI page writes all of that (the new

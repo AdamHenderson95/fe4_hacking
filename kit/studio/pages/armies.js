@@ -35,7 +35,7 @@ export async function armiesPage(root) {
   }
 
   // A new army: a record past the game's 72 that copies another army's look, side and AI programs
-  // (shared, so changing one program changes both), set up in this chapter's next free slot.
+  // (its own copies), set up in this chapter's next free slot.
   function newArmy() {
     document.querySelector('.modal.arnew')?.remove();
     const names = (A.castleNames || []).map((n, i) => [i, n]).filter(([, n]) => n);
@@ -48,7 +48,7 @@ export async function armiesPage(root) {
         h('div', { class: 'itgrid wide' },
           h('label', { class: 'lbl' }, h('span', {}, 'Name (shown in the phase banner and unit info)'), nameSel),
           h('label', { class: 'lbl' }, h('span', {}, 'Works like (side, colour and AI programs)'), likeSel)),
-        h('p', { class: 'hint' }, 'The new army gets this chapter\'s next free slot and its own turn. It shares the AI programs of the army it copies: changing one of those programs changes both. Then place its units on the Maps page (right-click → Place an enemy, and pick the army), and give it castles here.'),
+        h('p', { class: 'hint' }, 'The new army gets this chapter\'s next free slot and its own turn. It gets its own copies of the AI programs of the army it copies, so you can change them without touching that army. Then place its units on the Maps page (right-click → Place an enemy, and pick the army), and give it castles here.'),
         h('div', { class: 'modal-actions' }, h('button', { class: 'btn btn-line', onclick: () => modal.remove() }, 'Cancel'), ok)));
     const pickName = () => { const a = mine.find(x => String(x.army) === likeSel.value); if (a && a.nameId !== undefined) nameSel.value = String(a.nameId); };
     likeSel.onchange = pickName; pickName();
@@ -126,7 +126,7 @@ export async function armiesPage(root) {
       h('h4', {}, 'Castles it holds'), castleChips.children.length ? castleChips : h('p', { class: 'hint' }, 'No castles in this chapter.'),
       a.slot === 0 ? h('p', { class: 'hint' }, a.castles.length
         ? 'To start this chapter in the field with no castle, turn off every castle above: your units start where the Maps page places them, and characters who join get no home castle. Without a castle your army can\'t shop, use the arena or retreat into a castle until it takes one.'
-        : 'Your army holds no castle in this chapter: it starts in the field where the Maps page places its units. It gets a castle by taking one.') : null,
+        : 'Your army holds no castle in this chapter: it starts in the field where the Maps page places its units. It gets a castle by taking one.') : '',
       h('h4', {}, 'Members'), h('p', { class: 'hint' }, 'Units that join when the chapter sets this army up (your starting units, allies who arrive with the army). Enemies on the map come from deploy lists, below.'),
       members, h('div', { class: 'aradd' }, addIn));
     sheet.append(sec);

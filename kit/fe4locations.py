@@ -414,7 +414,7 @@ def export_arena(rom, path):
     with open(path, 'w', newline='') as f:
         w = csv.DictWriter(f, fieldnames=ARENA_FIELDS)
         w.writeheader()
-        for ch in range(CHAPTERS):
+        for ch in range(chapter_count(rom)):
             al = arena_lists(rom, ch)
             if al is None:
                 continue
@@ -437,8 +437,8 @@ def apply_arena(rom, path, space=None):
             pair = [int(row[k], 0) if row.get(k, '').strip() else None for k in ('melee', 'ranged')]
         except (ValueError, KeyError) as e:
             raise SystemExit(f'{path}:{ln}: {e}')
-        if not 0 <= ch < CHAPTERS:
-            raise SystemExit(f'{path}:{ln}: chapter must be 0-{CHAPTERS - 1}')
+        if not 0 <= ch < chapter_count(rom):
+            raise SystemExit(f'{path}:{ln}: chapter must be 0-{chapter_count(rom) - 1}')
         for u in pair:
             if u is not None and not 1 <= u <= L.unit_count(rom):
                 raise SystemExit(f'{path}:{ln}: unit {u} is not a unit ID (1-{L.unit_count(rom)})')

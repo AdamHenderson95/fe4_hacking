@@ -59,7 +59,7 @@ import fe4skillanim                # noqa: E402
 from fe4project import Project, load_settings, save_settings   # noqa: E402
 
 APP = 'Builder of the Holy War'
-VERSION = '2.7'
+VERSION = '2.8'
 STATIC = os.path.join(KIT, 'studio')
 
 # ---------------------------------------------------------------- state
@@ -150,6 +150,8 @@ def open_project(d):
             fe4hack.export_map_sprites(rom, d, names)
     state['project'] = Project(d)
     _own_sites_for_new_chapters(state['project'])
+    if rom is not None:
+        _own_armies_for_new_chapters(state['project'])
     warm_portraits()
     if rom is not None:
         original_path(start=True)
@@ -5639,12 +5641,12 @@ def _ai_blocks():
         if m:
             out[(int(m.group(1)), int(m.group(2)))] = blk
     at = need_project().table('armies')
-    for r in at.rows if at else []:                # new armies share the programs of the army they copy
-        like = (r.get('orders_like') or '').strip()
+    for r in at.rows if at else []:                # new armies share the programs of the army they copy,
+        like = (r.get('orders_like') or '').strip()  # unless they have their own
         if like.isdigit():
             for (a, k), blk in list(out.items()):
                 if a == int(like):
-                    out[(_num(r['army']), k)] = blk
+                    out.setdefault((_num(r['army']), k), blk)
     return out
 
 
@@ -6239,20 +6241,26 @@ def new_chapter_info(ch):
 
 
 def _own_sites_for_new_chapters(p):
-    """Editors 2.5-2.6 left a new chapter's castles and villages as its template's; from 2.7 it has its own rows
-    in locations.csv (copies of the template's, which is what its game copy holds)."""
-    nt, lt = p.table('new_chapters'), p.table('locations')
-    if nt is None or lt is None:
+    """Editors 2.5-2.6 left a new chapter's castles and villages as its template's, and 2.5-2.7 its arena; from
+    2.7 it has its own rows in locations.csv and from 2.8 in arena.csv (copies of the template's, which is what
+    its game copy held)."""
+    nt = p.table('new_chapters')
+    if nt is None:
         return
-    have = {r.get('chapter') for r in lt.rows}
     added = False
-    for r in nt.rows:
-        c, like = r.get('chapter'), r.get('like')
-        if c and like and c not in have:
-            lt.rows.extend({**x, 'chapter': c} for x in [x for x in lt.rows if x.get('chapter') == like])
-            added = True
+    for tn in ('locations', 'arena'):
+        lt = p.table(tn)
+        if lt is None:
+            continue
+        have = {r.get('chapter') for r in lt.rows}
+        for r in nt.rows:
+            c, like = r.get('chapter'), r.get('like')
+            if c and like and c not in have:
+                rows = [{**x, 'chapter': c} for x in lt.rows if x.get('chapter') == like]
+                if rows:
+                    lt.rows.extend(rows)
+                    lt.dirty = added = True
     if added:
-        lt.dirty = True
         p.save()
 
 
@@ -6813,9 +6821,9 @@ def api_newchild(b, q):
 
 
 def api_newarmy(b, q):
-    """A new enemy (or other) army in a chapter, as one undo step: an armies.csv row past the game's 72 and
-    a SET_ARMY ($4B) in the chapter's opening for the next free slot.
-    {ch, name: castle name id, like: army id (copied: look, side and AI programs)}"""
+    """A new enemy (or other) army in a chapter, as one undo step: an armies.csv row past the game's 72, its own
+    copies of the AI programs of the army it copies, and a SET_ARMY ($4B) in the chapter's opening for the next
+    free slot.  {ch, name: castle name id, like: army id (copied: look, side and AI programs)}"""
     p = need_project()
     ch = int(b.get('ch', -1))
     at = p.table('armies')
@@ -6823,8 +6831,9 @@ def api_newarmy(b, q):
         raise KeyError('This project has no armies.csv.')
     like = str(int(b.get('like', -1)))
     base = next((r for r in at.rows if r.get('army') == like), None)
-    if base is None or int(like) >= 72:
+    if base is None:
         raise ValueError('Choose an army to copy.')
+    game_like = int(like) if int(like) < fe4armies.ARMY_COUNT else _num(base.get('orders_like') or '', -1)
     slots = _chapter_slots(ch)
     slot = next((s for s in range(1, 16) if s not in slots), None)
     if slot is None:
@@ -6839,10 +6848,19 @@ def api_newarmy(b, q):
     row = {k: '' for k in at.fields}
     row.update({'army': str(aid), 'name': str(name), '_name': castle_names()[name] if name < 0x40 else '',
                 'unk1': base.get('unk1', '0'), 'unk2': base.get('unk2', '0'), 'members': '', 'castles': '',
-                'orders_like': like, '_orders': base.get('_orders', '')})
+                'orders_like': str(game_like) if game_like >= 0 else '', '_orders': base.get('_orders', '')})
     ops = [('rows', 'armies', len(at.rows), [], [row])]
     if 'orders_like' not in at.fields:
         at.fields.append('orders_like')
+    af, ai, k = p.evt(AI), [], 1                     # its own copies of the AI programs
+    while af is not None:
+        got = _program_lines(p, int(like), k)
+        if got is None:
+            break
+        ai += ['== army %d orders %d @%06X' % (aid, k, got[0])] + got[1] + ['']
+        k += 1
+    if ai:
+        ops.append(('lines', AI, len(af.lines), [], ([''] if af.lines and af.lines[-1].strip() else []) + ai))
     # the opening's set-up: $4B slot = army, $4D relations between slots (1 = enemies, 2 = allies),
     # $50 slot = set the army up. The new slot copies the relations of the army it works like (whose slot
     # it finds from that army's $4B) and is allied with it.
@@ -7256,11 +7274,214 @@ def _free_own_scenes(p, name):
     return ops
 
 
+REGROUP_LINE = re.compile(r'^(\s*(?:[0-9A-Fa-f]{6}:|\+)\s*4A )([0-9A-Fa-f]{2})(\s*(?:;.*)?)$')
+
+
+def _regroup_lists(lines, copies):
+    """Event $4A nn ($86:913F) sets up deploy list nn's units for the AI; a chapter's opening does it for the
+    list its $4E then deploys, so a new chapter's copy of that list gets it too."""
+    out = list(lines)
+    for i, line in enumerate(out):
+        m = REGROUP_LINE.match(line)
+        if m and int(m.group(2), 16) in copies:
+            out[i] = '%s%02X%s' % (m.group(1), copies[int(m.group(2), 16)], m.group(3))
+    return out
+
+
+def _deploys(lines):
+    return [int(m.group(1), 16) for m in (re.match(r'^\s*[0-9A-Fa-f]{6}:\s*4E ([0-9A-Fa-f]{2})\b', l) for l in lines) if m]
+
+
+SET_ARMY_LINE = re.compile(r'^(\s*(?:[0-9A-Fa-f]{6}:|\+)\s*4B [0-9A-Fa-f]{2} )([0-9A-Fa-f]{2})(\b.*)$')
+
+
+def _program_lines(p, army, k):
+    """(start, [lines]) of AI program k of an army, complete (every command it can reach, as the project has
+    them), for a copy of it; None when the army has no program k."""
+    f = p.evt(AI)
+    if f is None:
+        return None
+    own = {}
+    for blk in f.blocks():
+        m = re.match(r'army (\d+) orders (\d+)$', blk['label'])
+        if m:
+            own[(int(m.group(1)), int(m.group(2)))] = blk
+    blk = own.get((army, k))
+    if army >= fe4armies.ARMY_COUNT:
+        if blk is not None and blk['cmds']:                  # a new army with programs of its own
+            return int(blk['start'], 16), [f.lines[c['line']] for c in blk['cmds']]
+        at = p.table('armies')
+        row = next((r for r in at.rows if r.get('army') == str(army)), None) if at else None
+        like = (row or {}).get('orders_like', '').strip()
+        if not like.isdigit():
+            return None
+        army = int(like)
+        blk = own.get((army, k))
+    rom = rom_data()
+    orders = fe4armies.army(rom, army)['orders'] or []
+    if not 1 <= k <= len(orders):
+        return None
+    start = orders[k - 1]
+    walk = fe4armies.ai_walk(rom, start)
+    by_addr = {}
+    for b_ in f.blocks():
+        for c in b_['cmds']:
+            if c['addr']:
+                by_addr[int(c['addr'], 16)] = f.lines[c['line']]
+    fmt = lambda a: by_addr.get(a) or '%06X: %s' % (a, ' '.join('%02X' % x for x in walk[a]))  # noqa: E731
+    if blk is not None and any(c['addr'] is None for c in blk['cmds']):     # commands added to it: keep its order
+        mine = {int(c['addr'], 16) for c in blk['cmds'] if c['addr']}
+        return start, [f.lines[c['line']] for c in blk['cmds']] + [fmt(a) for a in sorted(walk) if a not in mine]
+    return start, [fmt(a) for a in sorted(walk)]
+
+
+def _own_armies(p, lines, taken=()):
+    """A new chapter's events lines with each army its $4B commands set up replaced by a copy of its own: new
+    rows of armies.csv (same name, members, castles; orders_like = the game's army) and copies of its AI
+    programs in ai_orders.evt. Returns (lines, new rows, new ai_orders.evt lines)."""
+    at = p.table('armies')
+    if at is None:
+        return lines, [], []
+    ids = [_num(r['army']) for r in at.rows] + list(taken)
+    nxt = max(ids + [fe4armies.ARMY_COUNT - 1]) + 1
+    lines, copies, rows, ai = list(lines), {}, [], []
+    for i, line in enumerate(lines):
+        m = SET_ARMY_LINE.match(line)
+        if not m:
+            continue
+        old = int(m.group(2), 16)
+        if old not in copies:
+            base = next((r for r in at.rows if r.get('army') == str(old)), None)
+            if base is None:
+                continue
+            if nxt > 255:
+                raise ValueError('No more armies fit (the game has room for 255).')
+            copies[old] = nxt
+            like = old if old < fe4armies.ARMY_COUNT else _num(base.get('orders_like') or '', -1)
+            rows.append({**base, 'army': str(nxt), '_used_in': '',
+                         'orders_like': str(like) if like >= 0 else ''})
+            k = 1
+            while True:
+                got = _program_lines(p, old, k)
+                if got is None:
+                    break
+                start, prog = got
+                ai += ['== army %d orders %d @%06X' % (nxt, k, start)] + prog + ['']
+                k += 1
+            nxt += 1
+        rest = re.sub(r'army \d+', f'army {copies[old]}', m.group(3))
+        lines[i] = f'{m.group(1)}{copies[old]:02X}{rest}'
+    return lines, rows, ai
+
+
+def _armies_set_by(p, name):
+    """{army} the $4B commands of one events file set up."""
+    out = set()
+    for line in p.evt(name).lines if name else []:
+        m = SET_ARMY_LINE.match(line)
+        if m:
+            out.add(int(m.group(2), 16))
+    return out
+
+
+def _own_armies_for_new_chapters(p):
+    """Editors 2.5-2.7 left a new chapter's armies as its template's; from 2.8 each has its own copies. Done once
+    when the project opens (the game copy held the template's armies, so nothing about the game changes)."""
+    import fe4newchapter as NCH
+    nt, at = p.table('new_chapters'), p.table('armies')
+    if nt is None or at is None or p.evt(AI) is None:
+        return
+    files = [f for f in p.evt_files() if re.match(r'ch\d\d_', f) and 'unused' not in f]
+    changed = False
+    for r in sorted(nt.rows, key=lambda r: _num(r.get('chapter') or '', 99)):
+        c = _num(r.get('chapter') or '', -1)
+        name = next((f for f in files if f.startswith('ch%02d_' % c)), None)
+        if c < NCH.FIRST_NEW or name is None:
+            continue
+        ev = p.evt(name)
+        tf = next((f for f in files if f.startswith('ch%02d_' % _num(r.get('like') or '', -1))), None)
+        if tf:                                     # 2.5-2.7 left $4A on the template's list
+            copies = {a: b for a, b in zip(_deploys(p.evt(tf).lines), _deploys(ev.lines)) if a != b}
+            fixed = _regroup_lists(ev.lines, copies)
+            if fixed != ev.lines:
+                ev.lines[:] = fixed
+                ev.version += 1
+                changed = True
+        mine = _armies_set_by(p, name)
+        others = set().union(*[_armies_set_by(p, f) for f in files if f != name])
+        if not mine & others:
+            continue
+        lines, rows, ai = _own_armies(p, ev.lines)
+        if not rows:
+            continue
+        ev.lines[:] = lines
+        ev.version += 1
+        if 'orders_like' not in at.fields:
+            at.fields.append('orders_like')
+        at.rows.extend(rows)
+        at.dirty = True
+        af = p.evt(AI)
+        if af.lines and af.lines[-1].strip():
+            af.lines.append('')
+        af.lines.extend(ai)
+        af.version += 1
+        changed = True
+    if changed:
+        p.save()
+
+
+def _free_own_armies(p, name):
+    """Ops that take a deleted new chapter's own armies away (rows, AI programs) and renumber the new armies after
+    them, which must stay numbered without gaps (their $4B commands and AI program names follow)."""
+    at, af = p.table('armies'), p.evt(AI)
+    if at is None or not name:
+        return []
+    files = [f for f in p.evt_files() if re.match(r'ch\d\d_', f)]
+    others = set().union(*[_armies_set_by(p, f) for f in files if f != name])
+    gone = {a for a in _armies_set_by(p, name) if a >= fe4armies.ARMY_COUNT and a not in others}
+    if not gone:
+        return []
+    new_id = {}
+    for r in at.rows:
+        a = _num(r['army'])
+        if a >= fe4armies.ARMY_COUNT and a not in gone:
+            new_id[a] = a - sum(1 for g in gone if g < a)
+    ops = []
+    first = next(i for i, r in enumerate(at.rows) if _num(r['army']) >= fe4armies.ARMY_COUNT)
+    old_rows = [dict(r) for r in at.rows[first:]]
+    new_rows = [{**r, 'army': str(new_id[_num(r['army'])])} for r in old_rows if _num(r['army']) not in gone]
+    ops.append(('rows', 'armies', first, old_rows, new_rows))
+    for f in files:
+        if f == name:
+            continue
+        ev = p.evt(f)
+        for i, line in enumerate(ev.lines):
+            m = SET_ARMY_LINE.match(line)
+            if m and new_id.get(int(m.group(2), 16), int(m.group(2), 16)) != int(m.group(2), 16):
+                n = new_id[int(m.group(2), 16)]
+                rest = re.sub(r'army \d+', 'army %d' % n, m.group(3))
+                ops.append(('lines', f, i, [line], ['%s%02X%s' % (m.group(1), n, rest)]))
+    if af is not None:
+        out, skip = [], False
+        for line in af.lines:
+            h = re.match(r'^(==\s*army )(\d+)( orders \d+.*)$', line)
+            if h:
+                a = int(h.group(2))
+                skip = a in gone
+                if not skip and a in new_id:
+                    line = f'{h.group(1)}{new_id[a]}{h.group(3)}'
+            if not skip:
+                out.append(line)
+        if out != af.lines:
+            ops.append(('lines', AI, 0, list(af.lines), out))
+    return ops
+
+
 def api_newchapter(b, q):
     """Add a new chapter (12-17) as one undo step: a copy of a second-generation chapter ("like", 6-10), played
     after the chapter "after" (6-10 or another new chapter).  It gets its own events file (with its own copies
-    of the deploy lists its scripts bring in), its own map and its own songs; the scenes, castles and armies are
-    the ones of the chapter it copies.  {name, after, like} or delete the newest one: {delete: chapter}."""
+    of the deploy lists its scripts bring in and of its armies), its own map, castles, villages and songs; its
+    scenes are the ones of the chapter it copies until made its own.  {name, after, like} or delete the newest one: {delete: chapter}."""
     import fe4newchapter as NCH
     p = need_project()
     rom = rom_data()
@@ -7301,7 +7522,7 @@ def api_newchapter(b, q):
         mf = next((f for f in p.map_files() if f.startswith('ch%02d_' % c)), None)
         if mf:
             ops.append(('file', 'maps/' + mf, p.file_text('maps/' + mf), None))
-        for tn, key in (('music', 'index'), ('map_sizes', 'chapter'), ('locations', 'chapter')):
+        for tn, key in (('music', 'index'), ('map_sizes', 'chapter'), ('locations', 'chapter'), ('arena', 'chapter')):
             tt = p.table(tn)
             for k in reversed(range(len(tt.rows) if tt else 0)):
                 r = tt.rows[k]
@@ -7312,6 +7533,7 @@ def api_newchapter(b, q):
             rest = {k: v for k, v in titles.items() if k != c}
             ops.append(('blob', fe4chaptitle.FILE, p.blob(fe4chaptitle.FILE).data, fe4chaptitle.dump(rest)))
         ops += _free_own_scenes(p, name)
+        ops += _free_own_armies(p, name)
         k = next(i for i, r in enumerate(t.rows) if r.get('chapter') == str(c))
         ops.append(('rows', 'new_chapters', k, [dict(t.rows[k])], []))
         p.edit(ops)
@@ -7369,10 +7591,20 @@ def api_newchapter(b, q):
                     new_rows.append({**r, 'index': f'{n}.{k}'})
         rest = re.sub(r'deploy list \d+', f'deploy list {copies[old]}', m.group(3))
         lines[i] = f'{m.group(1)}4E {copies[old]:02X}{rest}'
+    lines = _regroup_lists(lines, copies)
     if lines and lines[0].startswith('; FE4 events'):
         lines[0] = f'; FE4 events - {name} (new chapter {c}, a copy of chapter {like})'
     if new_rows:
         ops.append(('rows', 'deploy', len(dt.rows), [], new_rows))
+    # its armies: its own copies (name, members, castles and AI programs)
+    lines, army_rows, ai_lines = _own_armies(p, lines)
+    if army_rows:
+        at, af = p.table('armies'), p.evt(AI)
+        if 'orders_like' not in at.fields:
+            at.fields.append('orders_like')
+        ops.append(('rows', 'armies', len(at.rows), [], army_rows))
+        if ai_lines:
+            ops.append(('lines', AI, len(af.lines), [], ([''] if af.lines and af.lines[-1].strip() else []) + ai_lines))
     ops.append(('file', 'events/ch%02d_ch%02d.evt' % (c, c), None, '\n'.join(lines)))
     # map: the template's as the project has it
     m = p.map(like)
@@ -7380,10 +7612,12 @@ def api_newchapter(b, q):
     csv_text = '\n'.join(','.join(str(v) for v in words[r:r + 64]) for r in range(0, len(words), 64)) + '\n'
     ops.append(('file', 'maps/ch%02d_ch%02d.csv' % (c, c), None, csv_text))
     # its castles and villages: its own copies (the build gives it its own records)
-    lt = p.table('locations')
-    if lt is not None:
-        rows = [{**r, 'chapter': str(c)} for r in lt.rows if r.get('chapter') == str(like)]
-        ops.append(('rows', 'locations', len(lt.rows), [], rows))
+    for tn in ('locations', 'arena'):              # and its arena opponents
+        lt = p.table(tn)
+        if lt is not None:
+            rows = [{**r, 'chapter': str(c)} for r in lt.rows if r.get('chapter') == str(like)]
+            if rows:
+                ops.append(('rows', tn, len(lt.rows), [], rows))
     # songs, and the map size if the project changed the template's
     mt = p.table('music')
     if mt is not None:

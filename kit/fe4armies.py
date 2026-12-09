@@ -94,7 +94,7 @@ def _p24(rom, fo):
 
 
 TABLE_REFS = (0x06C56F, 0x06C567)          # LDA $86:C784,X (pointer) and LDA $86:C786,X (bank) in $86:C55A
-NEW_ARMY_BANKS = (0x86, 0x84, 0x81, 0x83, 0x85, 0x87, 0x88, 0x8A)
+NEW_ARMY_BANKS = (0x81, 0x83, 0x85, 0x87, 0x88, 0x8A, 0x84, 0x86)   # $86 last: chapter data needs it
 
 
 def table_addr(rom):
@@ -340,8 +340,9 @@ def jumps_ai(b):
     return [(1 + op[2], 'abs')] if op and op[2] is not None and len(b) == 1 + op[1] else []
 
 
-def _apply_orders(rom, path, space):
-    """ai_orders.evt: in-place edits, or rebuild programs with inserted/removed commands."""
+def _apply_orders(rom, path, space, far=None):
+    """ai_orders.evt: in-place edits, or rebuild programs with inserted/removed commands.  New armies' own
+    programs go to the free banks (far), seen through the $30-$3D mirror like chapter scripts."""
     import fe4asm as AS
     clean = bytes(rom)
     cmds = all_ai_commands(clean)
@@ -352,10 +353,21 @@ def _apply_orders(rom, path, space):
             fo = snes_to_file(a['bank'] | a['orders_ptr'])
             for k, p in enumerate(a['orders'] or []):
                 starts.setdefault(p, []).append(fo + 3 * k)
-    placer = AS.make_placer(space)
+    placer = AS.make_placer(space, _far_alloc(space))
+    if far is not None:
+        own_placer = lambda bank: (lambda size, same_bank: far.alloc(size + 1, upper_half=True) - 0x400000)  # noqa: E731
+    else:
+        own_placer = placer
     groups = {(lab, st): addrs for lab, st, addrs in _listing(clean)}
     changes = 0
+    own = {}                         # (new army, k) -> start of its own program k
     for blk in AS.parse_blocks(path):
+        m = re.match(r'army (\d+) orders (\d+)$', blk['label'])
+        if m and int(m.group(1)) >= ARMY_COUNT:
+            if blk['cmds']:
+                own[(int(m.group(1)), int(m.group(2)))] = _new_program(rom, blk, path, own_placer)
+                changes += 1
+            continue
         if not blk['cmds']:
             continue
         for addr, data, ln in blk['cmds']:
@@ -396,20 +408,52 @@ def _apply_orders(rom, path, space):
         if stray or last[0] not in STOPS:
             raise SystemExit(f"{path}:{blk['line']}: the program must end with FF, 00 or a GOTO")
         changes += 1
-    return changes
+    return changes, own
 
 
-def apply(rom, proj, space=None):
+def _far_alloc(space):
+    def alloc(n):
+        for b in NEW_ARMY_BANKS:
+            try:
+                return space.alloc(b << 16 | 0x8000, n)[1]
+            except SystemExit:
+                continue
+        raise SystemExit('new armies: no room left in banks $81-$8A')
+    return alloc
+
+
+def _new_program(rom, blk, path, placer):
+    """A new army's own copy of a program (ai_orders.evt block "army N orders k" with N past the game's
+    armies): laid out in free space, jumps inside it moved along. Returns its start."""
+    import fe4asm as AS
+    for addr, data, ln in blk['cmds']:
+        if data[0] != 0xFF and (data[0] not in AI_OPS or AI_OPS[data[0]][1] + 1 != len(data)):
+            raise SystemExit(f'{path}:{ln}: opcode {data[0]:02X} takes '
+                             f'{AI_OPS[data[0]][1] if data[0] in AI_OPS else "?"} argument bytes')
+    start, _, newaddrs = AS.assemble(rom, blk, path, jumps_ai, placer(blk['start'] & 0xFF0000))
+    try:
+        got = ai_walk(rom, start)
+    except ValueError as e:
+        raise SystemExit(f"{path}:{blk['line']}: the program does not decode: {e}")
+    for na, (_, d, ln) in zip(newaddrs, blk['cmds']):
+        if len(got.get(na, d)) != len(d):
+            raise SystemExit(f'{path}:{ln}: wrong length for this opcode')
+    return start
+
+
+def apply(rom, proj, space=None, far=None):
     changes = 0
     space = space or LOC.BankSpace(rom)
     path = os.path.join(proj, 'ai_orders.evt')
+    own = {}
     if os.path.exists(path):
-        changes += _apply_orders(rom, path, space)
+        n, own = _apply_orders(rom, path, space, far)
+        changes += n
 
     path = os.path.join(proj, 'armies.csv')
     if os.path.exists(path):
         rows = list(csv.DictReader(open(path, newline='')))
-        changes += _add_armies(rom, rows, path, space)
+        changes += _add_armies(rom, rows, path, space, own)
         for ln, row in enumerate(rows, start=2):
             where = f'{path}:{ln}'
             try:
@@ -448,10 +492,12 @@ def apply(rom, proj, space=None):
     return changes
 
 
-def _add_armies(rom, rows, path, space):
+def _add_armies(rom, rows, path, space, own=None):
     """Rows past the game's 72 armies become new armies: a 9-byte record (in a bank with free room),
-    a copy of the AI program list of the army in `orders_like` (the programs are shared), and a new
-    army table with the new entries (the lookup at $86:C55A is repointed)."""
+    a copy of the AI program list of the army in `orders_like` (the programs are shared) with the army's own
+    programs (`own`, from ai_orders.evt) in place of those, and a new army table with the new entries (the
+    lookup at $86:C55A is repointed)."""
+    own = own or {}
     new = []
     for ln, row in enumerate(rows, start=2):
         try:
@@ -484,14 +530,35 @@ def _add_armies(rom, rows, path, space):
                 orders = army(rom, int(like))['orders'] or []
             except (ValueError, IndexError):
                 raise SystemExit(f'{path}:{ln}: orders_like must be one of the game\'s armies (0-{ARMY_COUNT - 1})')
+        mine = sorted(k for a, k in own if a == i)
+        if mine:
+            orders = list(orders) + [None] * max(0, mine[-1] - len(orders))
+            for k in mine:
+                orders[k - 1] = own[(i, k)]
+            if None in orders:
+                raise SystemExit(f'ai_orders.evt: army {i} has no program {orders.index(None) + 1}')
         data = bytearray(9)
         olist = b''.join(p.to_bytes(3, 'little') for p in orders) + b'\xff\xff'
-        fo, sn = alloc(9 + len(olist))
+        lists = []                              # members and castles go in the record's bank with it
+        for key, lo, hi, what in (('members', 1, L.unit_count(rom), 'unit'), ('castles', 0, 63, 'location')):
+            try:
+                ids = _ids(row.get(key) or '', f'{path}:{ln}', lo, hi, what)
+            except ValueError as e:
+                raise SystemExit(f'{path}:{ln}: {e}')
+            lists.append(b''.join(v.to_bytes(2, 'little') for v in ids) + b'\xff\xff' if ids else b'')
+        fo, sn = alloc(9 + len(olist) + len(lists[0]) + len(lists[1]))
         rom[fo + 9:fo + 9 + len(olist)] = olist
         if orders:
             o = (sn + 9) & 0xFFFF
             data[7], data[8] = o & 0xFF, o >> 8
-        rom[fo:fo + 9] = data                   # name, members, castles: filled from the row next
+        at = 9 + len(olist)
+        for off, blob in zip((3, 5), lists):
+            if blob:
+                rom[fo + at:fo + at + len(blob)] = blob
+                o = (sn + at) & 0xFFFF
+                data[off], data[off + 1] = o & 0xFF, o >> 8
+                at += len(blob)
+        rom[fo:fo + 9] = data                   # name: filled from the row next
         ptrs.append(sn)
     table = b''.join(p.to_bytes(3, 'little') for p in ptrs) + b'\xff\xff\xff'
     fo, sn = alloc(len(table))

@@ -43,6 +43,7 @@ NAME_AT = 0x91AB91         # PHP / LDX #0 / STA $7E8B88: the chapter's name for 
 SLOT = 32                  # a name: $09, Naga text, $01
 TITLE_AT = 0x91ACE2        # ASL / TAX / LDA #$5000 / STA $25 / LDA $8D9BF6,X / STA $24 / RTL: a chapter's title text
 LABEL_AT = 0x91AC96        # CMP #$000B / BCS: the label before a save slot's turn
+FLAGS_AT = 0x86821F        # PHB / PHP / PHK / PLB: find the event flags of the chapter in A ($7E:52B7)
 
 
 def _l(rom, snes):
@@ -197,9 +198,9 @@ def export(path, rom=None):
 
 
 def _copy_info(rom, info, space):
-    """A copy of a chapter info block ($86:C760 entry) with its own castle/village list, records and armory
-    stock lists, in the block's bank (its word pointers point into that bank).  The other parts (arena,
-    the undecoded ones) stay shared."""
+    """A copy of a chapter info block ($86:C760 entry) with its own castle/village list, records, armory
+    stock lists and arena opponents, in the block's bank (its word pointers point into that bank).  The
+    undecoded parts stay shared."""
     bank = info & 0xFF0000
     w = lambda a: _get(rom, a, 2)[0] | _get(rom, a, 2)[1] << 8      # noqa: E731
     head = bytearray(_get(rom, info, 10))
@@ -225,6 +226,20 @@ def _copy_info(rom, info, space):
     fo, sn = space.alloc(bank, len(ldata))
     rom[fo:fo + len(ldata)] = ldata
     head[0:2] = (sn & 0xFFFF).to_bytes(2, 'little')
+    arena = w(info + 4)
+    if arena:                                   # [melee list][ranged list], each unit IDs ending $FFFF
+        lists = []
+        for i in range(2):
+            src = bank | w(bank | arena + 2 * i)
+            k = 0
+            while _get(rom, src + k, 2) != b'\xff\xff':
+                k += 2
+            fo, sn = space.alloc(bank, k + 2)
+            rom[fo:fo + k + 2] = _get(rom, src, k + 2)
+            lists.append(sn & 0xFFFF)
+        fo, sn = space.alloc(bank, 4)
+        rom[fo:fo + 4] = lists[0].to_bytes(2, 'little') + lists[1].to_bytes(2, 'little')
+        head[4:6] = (sn & 0xFFFF).to_bytes(2, 'little')
     fo, sn = space.alloc(bank, len(head))
     rom[fo:fo + len(head)] = head
     return sn
@@ -395,4 +410,16 @@ def add(rom, chapters, far, space=None):
                  0xC9, 0x0B, 0x00, 0x90, 0x04, 0x5C, 0xC9, 0xAC, 0x91, 0x5C, 0x9B, 0xAC, 0x91])
     _put(rom, t3, h3)
     _put(rom, LABEL_AT, bytes([0x5C]) + t3.to_bytes(3, 'little') + b'\xEA')
+    # event flags: scenes ($08 cc ff), talks and AI ask for a flag of a named chapter; the scenes and talks a
+    # new chapter shares with (or copied from) its template name the template.  In a new chapter, the
+    # template's flags are its own ($86:821F looks the chapter up in the flag blocks at $7E:52B7).
+    assert _get(rom, FLAGS_AT, 5) == bytes.fromhex('8b084babda')
+    t4 = far.alloc(52)
+    h4 = bytes([0x8B, 0x08, 0x48, 0xAF, 0x6A, 0x0D, 0x00, 0x29, 0xFF, 0x00, 0xC9, 0x0C, 0x00, 0x90, 0x18,
+                0xDA, 0xAA, 0xBF]) + alias_at.to_bytes(3, 'little')
+    h4 += bytes([0x29, 0xFF, 0x00, 0xFA, 0xC3, 0x01, 0xD0, 0x0A,
+                 0x68, 0xAF, 0x6A, 0x0D, 0x00, 0x29, 0xFF, 0x00, 0x80, 0x01,
+                 0x68, 0xF4, 0x86, 0x86, 0xAB, 0xAB, 0x5C, 0x23, 0x82, 0x86])
+    _put(rom, t4, h4)
+    _put(rom, FLAGS_AT, bytes([0x5C]) + t4.to_bytes(3, 'little'))
     return nums

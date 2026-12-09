@@ -634,6 +634,15 @@ def apply_events(rom, evdir, space=None, far=None):
     space = space or L.BankSpace(rom)
     far = far or L.FreeSpace()
     placer = A.make_placer(space, lambda size: far.alloc(size + 1))
+    # the chapter event VM runs with the data bank = the script's bank and its handlers keep their state in
+    # $0000-$1FFF through it, so a chapter script in the far banks needs an address there with RAM: the upper
+    # half of a far bank seen through banks $30-$3D ($00-$3F:8000+ mirror $40-$7F)
+    placer_ev = A.make_placer(space, lambda size: far.alloc(size + 1, upper_half=True) - 0x400000)
+
+    def far_first(bank):                # new chapters' scripts: the free banks, so bank $86 keeps its room
+        inner = placer_ev(bank)         # for the chapters' info, talks and win conditions
+        return lambda size, same_bank: inner(size, True) if same_bank else \
+            far.alloc(size + 1, upper_half=True) - 0x400000
     import fe4newchapter as NCH
     new_chs = set(range(12, NCH.chapter_count(rom))) if NCH.installed(rom) else set()
     chapters = {(lab, st): (ch, i) for ch, _, scr in ctx.chapter_scripts() for i, (lab, st) in enumerate(scr)
@@ -695,7 +704,8 @@ def apply_events(rom, evdir, space=None, far=None):
             for addr, data, ln in blk['cmds']:
                 if moved is None and addr is not None and addr not in dict(orig):
                     raise SystemExit(f'{path}:{ln}: {addr:06X} is not a command of this block')
-            new_start, remap, newaddrs = A.assemble(rom, blk, path, jumps, placer(st & 0xFF0000))
+            pick = placer if vm != 'ev' else far_first if fm and int(fm.group(1)) in new_chs else placer_ev
+            new_start, remap, newaddrs = A.assemble(rom, blk, path, jumps, pick(st & 0xFF0000))
             if moved is not None:
                 t = moved
             elif vm == 'sc':

@@ -1,3 +1,29 @@
+# Builder of the Holy War 2.8
+
+New chapters get their own armies and arena, and play the way the chapter they copy does.
+
+### New
+- **Armies:** a new chapter has its own copies of the armies it starts with, AI programs included. Change their
+  castles, names or orders on Armies & AI without touching the chapter it copies. (Chapters made with 2.5-2.7
+  get them the first time the project is opened.)
+- **Arena:** a new chapter has its own arena opponents (Items, shops & villages → Arena).
+- **+ New army** gives the new army its own copies of the AI programs of the army it copies (before, the two
+  shared them), and works in new chapters.
+
+### Fixed
+- In a new chapter, the scenes and talks it shares with the chapter it copies checked that chapter's event flags,
+  which a new chapter keeps under its own number, so they took the wrong turn. A copy of chapter 8 now plays
+  exactly as chapter 8, its enemies' turn included (checked in the emulator frame by frame).
+- A new chapter's opening set up the AI for the template's deploy list instead of its own copy.
+- A new army with castles could fail to build when the bank its record went into was nearly full.
+- The Armies & AI page showed a stray "null" under an enemy army's castles.
+- A chapter's events that no longer fit in their own bank failed to build ("opcode 02 takes … bytes"); they now go
+  to the free banks at an address where the game's event code can still keep its working values.
+
+Download **BuilderOfTheHolyWar-2.8.zip**. The PC port is still 1.1.1.
+
+---
+
 # Builder of the Holy War 2.7
 
 New chapters become their own.

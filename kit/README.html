@@ -9,7 +9,7 @@ th{background:#f6f6f8}
 </style></head>
 <body>
 <h1>fe4kit: FE4 hacking toolkit (Project Naga ROM)</h1>
-<p><strong>Builder of the Holy War 2.7</strong> (1.0 was the first public release; test
+<p><strong>Builder of the Holy War 2.8</strong> (1.0 was the first public release; test
 builds were numbered up to v57, and the "kit vNN" notes below refer to those).
 1.1 added right-click cards on the Maps page for placing units, reinforcements
 and events, danger zones, and testing a chapter in the PC port. 1.2 adds what
@@ -42,8 +42,9 @@ things you opened, and shows new users around once. 2.4 adds <strong>new classes
 (up to 8, each starting as a copy of one of the game's) and shows what every
 enemy's stats will be, worked out the way the game does it. 2.5 adds <strong>new
 chapters</strong> (up to 6, played in the second generation before the Final
-Chapter); 2.6 gives them their own title card and save-screen name, and 2.7
-their own castles and villages, scenes when you want them, and working saves. Free software
+Chapter); 2.6 gives them their own title card and save-screen name, 2.7
+their own castles and villages, scenes when you want them, and working saves,
+and 2.8 their own armies (with their AI) and arena. Free software
 under the MIT license (<code>licenses/</code>).</p>
 <p>Make hacks and randomized games of Fire Emblem: Genealogy of the Holy War
 (the Project Naga translation). You need your own copy of the ROM; the tools
@@ -486,7 +487,7 @@ default browser). The editor runs on your PC only: nothing is sent anywhere.
    - <strong>Look</strong>: soldiers carrying weapons their class can't use, or standing where their class can't
      move; two units of one group on the same cell; a rout that counts an army with no units as gone; a
      boss used by several units; a castle to take that your army already holds; messages you wrote with
-     a line too wide for the box or more than three lines in one box; characters you added without a
+     a line too wide for the box or more than three lines before a wait; characters you added without a
      name; a chapter with every event flag in use.
    - <strong>Note</strong>: little room left for new scenes or units.
    - The game's own oddities (Elliot's Killer bow) aren't reported, only changes you made.
@@ -2236,14 +2237,20 @@ in <code>locations.csv</code>; move, add or remove them on its map). Its scenes 
 shared with the template: on Events, a scene or message the new chapter shares
 says so, with <strong>Make it this chapter's own</strong>, which gives the chapter a copy (and
 copies of the messages it shows) so its words can change on their own; changing
-a new chapter's opening on Maps does that by itself. Its armies and map tiles
-are the template's. Saving in a new chapter and loading the save from the title
+a new chapter's opening on Maps does that by itself. Its armies are its own
+(2.8: new rows of <code>armies.csv</code>, with their own copies of the AI programs in
+<code>ai_orders.evt</code>, so changing an army's castles or orders on Armies &amp; AI leaves
+the template alone), and so is its arena (2.8: its own rows of <code>arena.csv</code>). Its
+map tiles are the template's. The event flags the shared scenes and talks ask
+about (they name the template) are the new chapter's own, so they work in it as
+they do in the template (2.8; before, a copy of chapter 8 took the wrong branch
+in its opening scene). Saving in a new chapter and loading the save from the title
 screen work (2.7 fixed the title screen hanging on such a save). In the project, <code>new_chapters.csv</code> lists them (<code>chapter,after,like,
 name</code>). New chapters go in the second generation because the game treats every
 chapter from 6 on as the second generation, and before the Final Chapter because
 the ending follows it. Only the newest can be deleted. How the game is changed:
 ROM_MAP.md, "Everything the game looks up by chapter number". Verified in the
-emulator: a copy of chapter 8 plays exactly as chapter 8; a copy of chapter 9 put
+emulator: a copy of chapter 8 plays exactly as chapter 8, its armies' turn included; a copy of chapter 9 put
 after chapter 6 opens from chapter 6's Save Game screen; an edited copy shows its
 own map and its own units.</p>
 <p><strong>New classes (2.4).</strong> The game has 72 classes; a hack can add 8 more
@@ -2272,8 +2279,13 @@ Power, Magic, Skill or Speed ring adds 5, and holy blood adds its bonus). Balanc
 <p><strong>New armies (1.2).</strong> Rows in <code>armies.csv</code> past army 71 are new armies: <code>name</code>
 (a castle name), <code>unk1</code>/<code>unk2</code> (copy them from an army on the same side) and
 <code>orders_like</code> (an existing army whose AI programs it uses; they are shared,
-so changing one changes both). The build moves the army table to free space
-and points the game's lookup (<code>$86:C55A</code>) at it. A chapter uses an army when
+so changing one changes both). Since 2.8 a new army can have programs of its
+own: blocks <code>== army N orders k @addr</code> in <code>ai_orders.evt</code> for an army N past
+71 are laid out as new programs (the address names the bank and where the
+copied commands came from; jumps inside the block follow it), and take the
+place of program k of <code>orders_like</code>. <strong>+ New army</strong> and new chapters write such
+copies, so their armies' orders change on their own. The build moves the army
+table to free space and points the game's lookup (<code>$86:C55A</code>) at it. A chapter uses an army when
 its opening sets it into a slot: <code>4B slot army</code>, its relations to the other
 slots (<code>4D 01 a b</code> enemies, <code>4D 02 a b</code> allies) and <code>50 slot 00 00 00 00</code>.
 The <strong>+ New army</strong> button on the Armies &amp; AI page writes all of that (the new
@@ -2376,5 +2388,4 @@ Only one scene plays per event check, so an event should start one scene.</p>
 <li>It's how the engine routines in <code>ROM_MAP.md</code> were located.</li>
 <li>To build it, apply the patch, then run <code>make</code> in <code>snes9x/libretro</code>.</li>
 </ul>
-</body>
-</html>
+</body></html>

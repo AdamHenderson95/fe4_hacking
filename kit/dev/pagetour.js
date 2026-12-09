@@ -238,6 +238,12 @@ function png(w, h, f) {
     await p.screenshot({ path: `${shots}/newchapter_ownscene.png` });
     if ((await p.locator('.evshared').count()) >= before) problems.push('New chapter: "Make it this chapter\'s own" left the scene shared');
   } else problems.push('New chapter: no shared scene shown on its first event');
+  // its own armies, with AI programs of their own
+  await p.evaluate(t => { location.hash = t + '/armies'; }, token); await p.waitForTimeout(2500);
+  await p.selectOption('.roster-tools select[aria-label="Chapter"]', '12'); await p.waitForTimeout(2500);
+  await p.screenshot({ path: `${shots}/newchapter_armies.png` });
+  if (!(await p.$$('.roster .list button')).length) problems.push('New chapter: Armies & AI lists no armies');
+  if (!(await p.$$('.arsheet .arsteps li')).length) problems.push('New chapter: its army shows no AI program');
   await p.evaluate(t => { location.hash = t + '/maps'; }, token); await p.waitForTimeout(2500);
   await p.click('.mtools button:has-text("Chapters…")'); await p.waitForTimeout(1200);
   await p.click('.modal.chdlg .chorder button:has-text("Delete")'); await p.waitForTimeout(2500);

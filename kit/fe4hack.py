@@ -451,7 +451,7 @@ def build(rom_path, proj, out_path, ips=None, hover=False, msu=False):
     n += LOC.apply(rom, os.path.join(proj, 'locations.csv'), space)
     n += LOC.apply_arena(rom, os.path.join(proj, 'arena.csv'), space)
     n += LOC.apply_talks(rom, os.path.join(proj, 'talks.csv'), space)
-    n += AR.apply(rom, proj, space)
+    n += AR.apply(rom, proj, space, far)
     _check_names(rom)
     if msu:     # MSU-1 music for emulators: the same song hooks the PC port adds
         print('added MSU-1 music hooks' if MU.apply_msu(rom) else 'MSU-1 music: this ROM\'s sound code is different; left out')

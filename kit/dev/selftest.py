@@ -205,6 +205,7 @@ def edits(rom, work):
     # a second new chapter with its own opening, deleted again: its scene goes back to the spare ones
     def e_newchapter_delete():
         spare0, keys0 = len(S.spare_scenes()), {k for k in p.dialogue().text if k.startswith('N')}
+        armies0, ai0 = [dict(r) for r in p.table('armies').rows], list(p.evt(S.AI).lines)
         r = S.api_newchapter({'name': 'Gone Again', 'after': 7, 'like': 9}, {})
         own = S.api_ownscene({'ch': r['ch'], 'scene': S._opening_scene(r['ch'])}, {})
         assert len(S.spare_scenes()) == spare0 - 1 and own['scene'] not in S.spare_scenes()
@@ -212,8 +213,24 @@ def edits(rom, work):
         S.api_newchapter({'delete': r['ch']}, {})
         assert len(S.spare_scenes()) == spare0 and own['scene'] in S.spare_scenes(), 'scene not given back'
         assert {k for k in p.dialogue().text if k.startswith('N')} == keys0, 'its messages are still there'
+        assert [dict(r) for r in p.table('armies').rows] == armies0, 'its armies are still there'
+        assert list(p.evt(S.AI).lines) == ai0, 'its AI programs are still there'
         assert not [x for x in S.project_check() if x['area'] == 'Dialogue'], 'Check my hack warns about copied messages'
-    check('edit: deleting a new chapter gives back its scenes and messages', e_newchapter_delete)
+        # an army added to chapter 8 after a new chapter's armies moves down when that chapter goes
+        r = S.api_newchapter({'name': 'Gone Again', 'after': 7, 'like': 9}, {})
+        first = len(p.table('armies').rows) - 5          # chapter 9 has five armies
+        na = S.api_newarmy({'ch': 8, 'like': 46}, {})
+        assert na['army'] == first + 5 and S._chapter_slots(8)[na['slot']] == na['army']
+        assert any(l.startswith('== army %d orders 1 ' % na['army']) for l in p.evt(S.AI).lines), 'own programs'
+        S.api_newchapter({'delete': r['ch']}, {})
+        assert S._chapter_slots(8)[na['slot']] == first, S._chapter_slots(8)
+        assert [x['army'] for x in p.table('armies').rows][-1] == str(first)
+        assert any(l.startswith('== army %d orders 1 ' % first) for l in p.evt(S.AI).lines), 'programs renamed'
+        S.api_undo({}, {})                               # the delete
+        S.api_undo({}, {})                               # the army
+        S.api_undo({}, {})                               # the chapter
+        assert [dict(r) for r in p.table('armies').rows] == armies0 and list(p.evt(S.AI).lines) == ai0, 'undo'
+    check('edit: deleting a new chapter gives back its scenes, messages and armies', e_newchapter_delete)
 
     # map unit: add a new enemy
     def e_mapunit():
@@ -462,6 +479,35 @@ def edits(rom, work):
         r8 = [(q, bytes(rom2[q:q + min(n, 6)])) for c, q, n in LOC.records(rom2) if c == 8]     # +6 = its own stock list
         r12 = [(q, bytes(rom2[q:q + min(n, 6)])) for c, q, n in LOC.records(rom2) if c == 12]
         assert [b for _, b in r8] == [b for _, b in r12] and not {q for q, _ in r8} & {q for q, _ in r12}, 'own sites'
+        import fe4armies as AR                           # its own armies: copies of chapter 8's, AI programs too
+        sets = {}
+        for a, uses in AR.slot_assignments(rom2).items():
+            for c_, s_ in uses:
+                sets.setdefault(c_, {})[s_] = a
+        assert sorted(sets[12]) == sorted(sets[8]) and all(a >= AR.ARMY_COUNT for a in sets[12].values()), sets[12]
+
+        def shape(start):                                # a program with its jumps as positions, not addresses
+            w = AR.ai_walk(rom2, start)
+            pos = {a: i for i, a in enumerate(sorted(w))}
+            out_ = []
+            for a in sorted(w):
+                b = bytearray(w[a])
+                for p_, _ in AR.jumps_ai(b):
+                    b[p_:p_ + 2] = pos[(a & 0xFF0000) | b[p_] | b[p_ + 1] << 8].to_bytes(2, 'little')
+                out_.append(bytes(b))
+            return out_
+        for s_, a in sets[12].items():
+            mine, theirs = AR.army(rom2, a), AR.army(rom2, sets[8][s_])
+            assert (mine['name'], mine['castles']) == (theirs['name'], theirs['castles']), (a, mine, theirs)
+            mo, to = mine['orders'] or [], theirs['orders'] or []
+            assert len(mo) == len(to) and not set(mo) & set(to), ('own programs', a)
+            assert all(shape(x) == shape(y) for x, y in zip(mo, to)), ('programs copied', a)
+        assert LOC.arena_lists(rom2, 12) == LOC.arena_lists(rom2, 8), 'arena copied'
+        _, i8 = LOC.info_block(rom2, 8)
+        _, i12 = LOC.info_block(rom2, 12)
+        assert rom2[i8 + 4:i8 + 6] != rom2[i12 + 4:i12 + 6], 'own arena'
+        from dis65816 import snes_to_file as fo_
+        assert rom2[fo_(0x86821F)] == 0x5C, 'event flags: the template\'s are the new chapter\'s'
         from cpu65816 import CPU
         import fe4chaptitle as CT
         c = CPU(rom2)                                    # the save screen's name, through the game's routine
