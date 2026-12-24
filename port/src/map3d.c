@@ -38,7 +38,7 @@ typedef struct { int kind; float x, z, w, h; int ax, ay, aw, ah; float light; } 
 typedef struct { float x, z; int ax, ay, aw, ah; } Unit;
 
 typedef struct { float sx, sy, iz, u, v; } SV;  // screen x, y, 1/z, u/z, v/z
-typedef struct Tri { SV a, b, c; int mode, tw, y0, y1; const uint32_t* tex; float light; } Tri;
+typedef struct Tri { SV a, b, c; int mode, tw, y0, y1; const uint32_t* tex; float light, zk; } Tri;  // zk: depth test as if 1/zk times as far
 
 struct Map3D {
   Snes* snes;
@@ -65,7 +65,7 @@ struct Map3D {
   uint32_t* atlas; int atlasW, atlasH;
   Unit units[MAXU]; int nu;
   int curOn; float curX, curZ, curW, curH;  // map cursor on the ground (cells), its picture at unitPix (0, 96)
-  float bldFront[64 * 64];      // building cells: z of the front of their stood-up picture (units there stand in front)
+  short bldBoard[64 * 64];      // cells under a building's stood-up picture: its board + 1 (units there are drawn in front of it)
   uint32_t* unitPix; int unitPixW, unitPixH, unitPixX, unitPixY, unitRowH;
   // render buffers
   int w, h;
@@ -77,6 +77,7 @@ struct Map3D {
   struct Tri* tris; int ntris, capTris;
   Map3DParallel par; void* parUser; int parParts;
   uint32_t* outBuf; int stage;
+  float zk;          // for triangles added now: see Tri.zk
   float lastSolid;   // cut_out: the largest piece's share of what was kept
   float dofK, bloomK;
 };
@@ -333,7 +334,7 @@ static void build_boards(Map3D* m, const Ppu* p, const uint8_t* ram, uint16_t ma
     }
   }
   m->plainTile = best < 0 ? 0 : best;
-  m->nb = 0; memset(m->cellRemap, 0, sizeof m->cellRemap); memset(m->bldFront, 0, sizeof m->bldFront);
+  m->nb = 0; memset(m->cellRemap, 0, sizeof m->cellRemap); memset(m->bldBoard, 0, sizeof m->bldBoard);
   int cx = 0, cy = 0, rowh = 0;
   static uint8_t seen[64 * 64]; memset(seen, 0, sizeof seen);
   // buildings: connected groups
@@ -358,7 +359,9 @@ static void build_boards(Map3D* m, const Ppu* p, const uint8_t* ram, uint16_t ma
     if(a < 0.05f) continue;
     b->kind = 1; b->aw = (x1 - x0 + 1) * 16; b->ah = (y1 - y0 + 1) * 16;
     b->x = (x0 + x1 + 1) * 0.5f; b->z = y1 + 1 - 0.15f; b->w = (x1 - x0 + 1) * 1.04f; b->h = b->ah / 16.0f * 1.04f;
-    for(int i = 0; i < nc; i++) { m->cellRemap[cells[i]] = 1; m->bldFront[cells[i]] = b->z; }
+    for(int i = 0; i < nc; i++) m->cellRemap[cells[i]] = 1;
+    // every cell the picture covers (a castle's roof tiles may not count as castle terrain): units there stand in front
+    for(int yy = y0; yy <= y1; yy++) for(int xx = x0; xx <= x1; xx++) m->bldBoard[yy * 64 + xx] = (short)(m->nb + 1);
     m->nb++;
   }
   // trees: one per forest / thicket cell (the same map tile cuts the same way: reuse it)
@@ -507,9 +510,6 @@ static void collect_units(Map3D* m) {
     u->ax = cx; u->ay = 0; u->aw = sz; u->ah = sz; cx += sz;
     float wx = x + m->scrollX, wy = y + m->scrollY;
     u->x = (wx + sz / 2.0f) / 16.0f; u->z = (wy + sz - 2) / 16.0f;
-    // on a castle or village: in front of its picture, not hidden behind it
-    int ux = (int)u->x, uz = (int)(u->z - 0.5f);
-    if(ux >= 0 && ux < 64 && uz >= 0 && uz < 64 && m->bldFront[uz * 64 + ux] > 0) u->z = m->bldFront[uz * 64 + ux] + 0.2f;
   }
 }
 
@@ -540,7 +540,7 @@ static void tri(Map3D* m, SV a, SV b, SV c, int mode, const uint32_t* tex, int t
   if(fabsf(area) < 1e-6f) return;
   if(m->ntris == m->capTris) { m->capTris = m->capTris ? m->capTris * 2 : 8192; m->tris = realloc(m->tris, m->capTris * sizeof(Tri)); }
   Tri* t = &m->tris[m->ntris++];
-  t->a = a; t->b = b; t->c = c; t->mode = mode; t->tex = tex; t->tw = tw; t->light = light;
+  t->a = a; t->b = b; t->c = c; t->mode = mode; t->tex = tex; t->tw = tw; t->light = light; t->zk = m->zk;
   t->y0 = (int)floorf(miny); t->y1 = (int)ceilf(maxy);
 }
 
@@ -575,7 +575,7 @@ static void raster(Map3D* m, const Tri* t, int ry0, int ry1) {
       if(w0 < 0 || w1 < 0 || w2 < 0) continue;
       float iz = w0 * a.iz + w1 * b.iz + w2 * c.iz;
       int k = y * m->w + x;
-      if(iz <= m->iz[k]) continue;
+      if(iz * t->zk <= m->iz[k]) continue;
       float zz = 1 / iz;
       float u = (w0 * a.u + w1 * b.u + w2 * c.u) * zz, v = (w0 * a.v + w1 * b.v + w2 * c.v) * zz;
       if(mode == 2) { // blob: u, v in -1..1
@@ -833,7 +833,7 @@ int map3d_render(Map3D* m, uint32_t* out, int w, int h, double t) {
   float fov = 30 * 3.14159265f / 180;
   m->focal = (h * 0.5f) / tanf(fov / 2);
   m->focusZ = dist;
-  m->ntris = 0; m->dofK = m->opt.dof / 100.0f; m->bloomK = m->opt.bloom / 100.0f * 0.7f;
+  m->ntris = 0; m->zk = 1; m->dofK = m->opt.dof / 100.0f; m->bloomK = m->opt.bloom / 100.0f * 0.7f;
   // ground: the cells in view
   for(int cy = m->by0; cy < m->by1; cy++) for(int cx = m->bx0; cx < m->bx1; cx++) {
     float dz = cy + 0.5f - tz, dx = cx + 0.5f - tx;
@@ -888,11 +888,32 @@ int map3d_render(Map3D* m, uint32_t* out, int w, int h, double t) {
     quad(m, v3(x0, height_at(m, x0, z0) + e, z0), v3(x1, height_at(m, x1, z0) + e, z0), v3(x0, height_at(m, x0, z1) + e, z1),
          v3(x1, height_at(m, x1, z1) + e, z1), 0.001f, 96.001f, m->curW * 16 - 0.001f, 96 + m->curH * 16 - 0.001f, 1, m->unitPix, m->unitPixW, 1.15f);
   }
-  for(int i = 0; i < m->nu; i++) {
-    Unit* u = &m->units[i];
-    float s = u->aw / 16.0f * 1.12f;
-    stand(m, u->x, u->z - 0.18f, s, s * u->ah / u->aw, u->ax, u->ay, u->aw, u->ah, m->unitPix, m->unitPixW, 1.08f, 0.85f);
+  // units: farthest first, each drawn in front of everything on the cell it stands on (the tree, castle or village
+  // picture there, the ground's bumps), so it is never hidden by its own terrain; things on cells nearer the camera
+  // can still pass in front of it
+  int order[MAXU];
+  for(int i = 0; i < m->nu; i++) order[i] = i;
+  for(int i = 1; i < m->nu; i++) { int k = order[i], j = i - 1; while(j >= 0 && m->units[order[j]].z > m->units[k].z) { order[j + 1] = order[j]; j--; } order[j + 1] = k; }
+  for(int n = 0; n < m->nu; n++) {
+    Unit* u = &m->units[order[n]];
+    float s = u->aw / 16.0f * 1.12f, bz = u->z - 0.18f;
+    int cx = (int)floorf(u->x), cz = (int)floorf(u->z - 0.5f);
+    float g = height_at(m, u->x, bz);
+    // the nearest point of what is on its cell: the cell's near edge (trees lean, so a little past it), or the top of
+    // the building picture the cell lies under (it leans towards the camera)
+    float dReal = dot(sub(v3(u->x, g, bz), m->cam), m->F), dTest = dot(sub(v3(u->x, g, cz + 1.45f), m->cam), m->F);
+    int bi = cx >= 0 && cx < 64 && cz >= 0 && cz < 64 ? m->bldBoard[cz * 64 + cx] - 1 : -1;
+    if(bi >= 0) {
+      Board* b = &m->boards[bi]; float lean = 0.55f, bg = height_at(m, b->x, b->z);
+      V3 up = norm(v3(m->U.x * lean, (1 - lean) + m->U.y * lean, m->U.z * lean));
+      float dBase = dot(sub(v3(u->x, bg, b->z), m->cam), m->F);
+      float dTop = dot(sub(v3(u->x, bg + up.y * b->h, b->z + up.z * b->h), m->cam), m->F);
+      float d = fminf(dBase, dTop) - 0.3f; if(d < dTest) dTest = d;
+    }
+    m->zk = dTest > 0.1f && dTest < dReal ? dReal / dTest : 1;
+    stand(m, u->x, bz, s, s * u->ah / u->aw, u->ax, u->ay, u->aw, u->ah, m->unitPix, m->unitPixW, 1.08f, 0.85f);
   }
+  m->zk = 1;
   PROF("scene");
   // sky, the triangles and haze, in bands of rows
   run_parts(m, job_raster);

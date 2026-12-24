@@ -1,6 +1,8 @@
-Fire Emblem: Genealogy of the Holy War - PC port (fe4port) 1.2
-===============================================================
+Fire Emblem: Genealogy of the Holy War - PC port (fe4port) 1.2.1
+=================================================================
 
+Version 1.2.1: in the 3D map view, units are always drawn in front of the castle,
+village, trees or hill they stand on.
 Version 1.2: a 3D map view (F12, experimental): the map as a lit 3D diorama
 in the style of HD-2D games (see "3D map view" below).
 Version 1.1.1: growth rates read classes the way the game does, so soldiers
@@ -141,7 +143,8 @@ diorama, in the style of HD-2D games such as Octopath Traveler:
   * hills, mountains and cliffs are raised and sea and rivers sit low, with
     sunlight, shadows, shimmering water and a little haze in the distance;
   * trees, castles, villages and other buildings stand up from the ground,
-    and so do the units, each with a shadow;
+    and so do the units, each with a shadow, always in front of the castle,
+    village, trees or hill on the tile they stand on, so they are easy to see;
   * depth of field (the near and far parts go soft) and glow.
 It is built while you play from the map the game has loaded (its layout,
 tiles, terrain and units), so it works on every chapter, in hacks and on

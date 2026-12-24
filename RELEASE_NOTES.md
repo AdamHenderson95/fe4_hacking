@@ -1,3 +1,11 @@
+# PC port 1.2.1: units easy to see in the 3D map view
+
+- In the 3D map view, every unit is drawn in front of whatever is on the tile it stands on: the castle, village,
+  trees or hill there no longer hide it. Units on a castle now stand where they really are on it (1.2 moved them all
+  to the castle's front row). Things on tiles nearer the camera can still pass in front of a unit, as you'd expect.
+
+---
+
 # PC port 1.2: 3D map view
 
 The map can be drawn as a lit 3D diorama, in the style of HD-2D games like Octopath Traveler.
