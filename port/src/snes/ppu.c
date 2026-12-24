@@ -135,6 +135,7 @@ void ppu_reset(Ppu* ppu) {
   ppu->objTileAdr2 = 0;
   ppu->objSize = 0;
   memset(ppu->objPixelBuffer, 0, sizeof(ppu->objPixelBuffer));
+  memset(ppu->objHiddenBuffer, 0, sizeof(ppu->objHiddenBuffer));
   memset(ppu->objPriorityBuffer, 0, sizeof(ppu->objPriorityBuffer));
   ppu->timeOver = false;
   ppu->rangeOver = false;
@@ -294,9 +295,11 @@ void (*ppu_lineHook)(Ppu* ppu, int line) = NULL; // debug: called before each vi
 
 void ppu_runLine(Ppu* ppu, int line) {
   if(ppu_lineHook) ppu_lineHook(ppu, line);
+  if(line == 1 && ppu->ovlBuf && ppu->ovlActive && ppu->ovlFrame) ppu->ovlFrame(ppu, ppu->ovlCtx);
   // called for lines 1-224/239
   // evaluate sprites
   memset(ppu->objPixelBuffer, 0, sizeof(ppu->objPixelBuffer));
+  memset(ppu->objHiddenBuffer, 0, sizeof(ppu->objHiddenBuffer));
   if(!ppu->forcedBlank) ppu_evaluateSprites(ppu, line - 1);
   if(ppu->skipRender) return; // frame won't be shown (fast-forward); sprite evaluation above still runs
   // NOTE: if frameskipping, return here. (ppu_evaluateSprites() must run regardless)
@@ -312,7 +315,21 @@ void ppu_runLine(Ppu* ppu, int line) {
   if(ppu->wideExt && ppu->wideBuf) ppu_runLineWide(ppu, line);
 }
 
+static int ppu_pixelCore(Ppu* ppu, int x, int y, uint32_t* c1, uint32_t* c2);
 static void ppu_handlePixel(Ppu* ppu, int x, int y) {
+  uint32_t *dest = (uint32_t*)&ppu->pixelBuffer[((y - 1) + (ppu->evenFrame ? 0 : 239)) * 2048 + x * 8];
+  int ml = ppu_pixelCore(ppu, x, y, &dest[0], &dest[1]);
+  if(ppu->ovlActive && ppu->ovlBuf && y >= 1 && y <= 224) {
+    // 3D map view: the game's picture where it shows something other than the layers and sprites the
+    // 3D view draws itself
+    bool hidden = ml == 5 || (ml < 4 && (ppu->ovlHideBg >> ml) & 1) || ((ml == 4 || ml == 6) && ppu->objHiddenBuffer[x]);
+    ppu->ovlBuf[(y - 1) * 256 + x] = hidden ? 0 : (dest[1] | 0xff000000u);
+  }
+}
+
+// the colour of one pixel (c1: the hires half / same as c2) and the main-screen layer it came from
+static int ppu_pixelCore(Ppu* ppu, int x, int y, uint32_t* c1, uint32_t* c2) {
+  int mainLayer = 5;
   int r = 0, r2 = 0;
   int g = 0, g2 = 0;
   int b = 0, b2 = 0;
@@ -325,7 +342,7 @@ static void ppu_handlePixel(Ppu* ppu, int x, int y) {
   ppu->bg_window_state[4] = ppu_getWindowState(ppu, 4, x);
   ppu->bg_window_state[5] = ppu_getWindowState(ppu, 5, x);
   if(!ppu->forcedBlank) {
-    int mainLayer = ppu_getPixel(ppu, x, y, false, &r, &g, &b);
+    mainLayer = ppu_getPixel(ppu, x, y, false, &r, &g, &b);
     bool colorWindowState = ppu->bg_window_state[5];
     bool bClipIfHires = false;
     if(
@@ -401,15 +418,14 @@ static void ppu_handlePixel(Ppu* ppu, int x, int y) {
       r2 = r; g2 = g; b2 = b;
     }
   }
-  uint32_t *dest = (uint32_t*)&ppu->pixelBuffer[((y - 1) + (ppu->evenFrame ? 0 : 239)) * 2048 + x * 8];
+  *c1 = ((((b2 << 3) | (b2 >> 2)) * ppu->bright_now) >> 16) << 0 |
+        ((((g2 << 3) | (g2 >> 2)) * ppu->bright_now) >> 16) << 8 |
+        ((((r2 << 3) | (r2 >> 2)) * ppu->bright_now) >> 16) << 16;
 
-  dest[0] = ((((b2 << 3) | (b2 >> 2)) * ppu->bright_now) >> 16) << 0 |
-            ((((g2 << 3) | (g2 >> 2)) * ppu->bright_now) >> 16) << 8 |
-            ((((r2 << 3) | (r2 >> 2)) * ppu->bright_now) >> 16) << 16;
-
-  dest[1] = ((((b << 3) | (b >> 2)) * ppu->bright_now) >> 16) << 0 |
-            ((((g << 3) | (g >> 2)) * ppu->bright_now) >> 16) << 8 |
-            ((((r << 3) | (r >> 2)) * ppu->bright_now) >> 16) << 16;
+  *c2 = ((((b << 3) | (b >> 2)) * ppu->bright_now) >> 16) << 0 |
+        ((((g << 3) | (g >> 2)) * ppu->bright_now) >> 16) << 8 |
+        ((((r << 3) | (r >> 2)) * ppu->bright_now) >> 16) << 16;
+  return ppu->forcedBlank ? 5 : mainLayer;
 }
 
 static int ppu_getPixel(Ppu* ppu, int x, int y, bool sub, int* r, int* g, int* b) {
@@ -1044,6 +1060,7 @@ static void ppu_evaluateSprites(Ppu* ppu, int line) {
             if(pixel > 0 && screenCol >= 0 && screenCol < 256) {
               ppu->objPixelBuffer[screenCol] = 0x80 + 16 * palette + pixel;
               ppu->objPriorityBuffer[screenCol] = (ppu->oam[index + 1] & 0x3000) >> 12;
+              ppu->objHiddenBuffer[screenCol] = ppu->ovlHideObj[index >> 1];
             }
           }
         }

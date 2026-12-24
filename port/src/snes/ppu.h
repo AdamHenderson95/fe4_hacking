@@ -157,6 +157,15 @@ struct Ppu {
   PpuWideLine wideLine;
   uint8_t objPixelW[256 + 2 * PPU_WIDE_MAX];
   uint8_t objPriorityW[256 + 2 * PPU_WIDE_MAX];
+  // 3D map view (fe4port): the picture again with some layers and sprites taken out (alpha 0 there), so the
+  // game's windows and menus can be drawn over a 3D scene. 0xAARRGGBB.
+  uint32_t* ovlBuf;          // 256 x 224
+  bool ovlActive;            // draw it this frame
+  uint8_t ovlHideBg;         // BG layers (bits 0-3) left out
+  bool ovlHideObj[128];      // sprites (by OAM entry) left out; set by ovlFrame
+  bool objHiddenBuffer[256]; // per pixel of the line: the sprite there is one left out
+  void (*ovlFrame)(Ppu* ppu, void* ctx); // called before line 1: decide what to leave out
+  void* ovlCtx;
 };
 
 Ppu* ppu_init(Snes* snes);

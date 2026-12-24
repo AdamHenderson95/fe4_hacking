@@ -1,3 +1,21 @@
+# PC port 1.2: 3D map view
+
+The map can be drawn as a lit 3D diorama, in the style of HD-2D games like Octopath Traveler.
+
+### New
+- **3D map view** (F12, or Menu → Graphics → 3D map view; experimental): hills, mountains and cliffs rise, sea and
+  rivers sit low, trees, castles, villages and units stand up with shadows, and the picture gets sunlight, shimmering
+  water, depth of field and glow. It is built while you play from the map the game has loaded, so it works on every
+  chapter, in hacks and on edited maps. The cursor, menus, windows and movement ranges are the game's own, drawn over
+  it unchanged; battles and story scenes look as usual.
+- Menu settings: camera angle and distance, depth of field, glow, sunlight and shadows, and picture size
+  (960×540, 1280×720, 1920×1080). The 3D picture is drawn by the processor on all its cores; choose a smaller size
+  if the map slows down.
+
+Download **FE4Port.zip** (the PC port with Builder of the Holy War 2.9).
+
+---
+
 # Builder of the Holy War 2.9
 
 New chapters can have map tiles of their own.

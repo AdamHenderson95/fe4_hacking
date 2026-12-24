@@ -16,6 +16,7 @@ typedef struct MenuState {
   int* widescreen;   int* aspect43;  int* smooth;  int* vsync;  int* fullscreen;  int* scale;
   int* volume;       int* mute;      int* turbo;   int* ffToggle; int* hoverstats; int* pauseInMenu;
   int* showFps;      int* paused;    int* slot;
+  int* map3d; int* m3dPitch; int* m3dZoom; int* m3dDof; int* m3dBloom; int* m3dLight; int* m3dRes;  // 3D map view
   int* ffText; int* ffBattle; int* ffEnemy; int* ffCursor;   // automatic speed-ups, 1 = off
   SDL_Keycode* keys;                 // 12 keyboard bindings, SNES order B Y Select Start Up Down Left Right A X L R
   int* pad;          int padCount;   // gamepad bindings (padmap.h), number of pads connected

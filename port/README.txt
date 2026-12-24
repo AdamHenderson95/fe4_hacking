@@ -1,6 +1,8 @@
-Fire Emblem: Genealogy of the Holy War - PC port (fe4port) 1.1.1
-=================================================================
+Fire Emblem: Genealogy of the Holy War - PC port (fe4port) 1.2
+===============================================================
 
+Version 1.2: a 3D map view (F12, experimental): the map as a lit 3D diorama
+in the style of HD-2D games (see "3D map view" below).
 Version 1.1.1: growth rates read classes the way the game does, so soldiers
 in a class added with Builder of the Holy War 2.4 show the right growths.
 Version 1.1: Select on a unit's status screen shows its growth rates (see
@@ -131,6 +133,30 @@ black. A few animated map tiles (e.g. a village under attack) stand still
 while they're in the extra area.
 F4 or the menu switches widescreen on and off at any time, including the
 units in the extra area.
+
+3D map view (experimental)
+--------------------------
+F12 (or Menu > Graphics > 3D map view) draws the map screen as a lit 3D
+diorama, in the style of HD-2D games such as Octopath Traveler:
+  * hills, mountains and cliffs are raised and sea and rivers sit low, with
+    sunlight, shadows, shimmering water and a little haze in the distance;
+  * trees, castles, villages and other buildings stand up from the ground,
+    and so do the units, each with a shadow;
+  * depth of field (the near and far parts go soft) and glow.
+It is built while you play from the map the game has loaded (its layout,
+tiles, terrain and units), so it works on every chapter, in hacks and on
+maps edited with Builder of the Holy War. Nothing is added to or taken from
+the game: the cursor, menus, windows, unit boxes and movement ranges are the
+game's own, drawn over the 3D picture as they are. Battles, story scenes and
+the other screens look as usual, and switching it off gives back the normal
+map at once.
+In the menu: camera angle and distance, depth of field, glow, sunlight and
+shadows, and the picture size (960x540, 1280x720 or 1920x1080). The 3D
+picture is drawn by the processor on all its cores: if the game slows down
+on the map, choose a smaller picture size.
+It is experimental: the camera follows the game's own, a few map tiles may
+stand up oddly, and units are flat pictures. Tell us what looks wrong.
+
 
 Unit stats on the map
 ---------------------
@@ -305,6 +331,7 @@ Other keys
   F11 / Alt+Enter .. fullscreen
   F2 ............... switch between square pixels (8:7) and 4:3
   F4 ............... widescreen on/off
+  F12 .............. 3D map view on/off
   F9 ............... rank tracker on/off
   F10 .............. love tracker on/off
   P / Pause ........ pause
@@ -343,6 +370,10 @@ Settings (fe4port.ini, created on first launch)
   faster_enemy_phase=1
   faster_cursor=1
   widescreen=1     16:9 maps and battles
+  map3d=0          3D map view (F12); map3d_angle=30-70 camera angle,
+                   map3d_zoom=50-200 camera distance (%), map3d_dof and
+                   map3d_glow 0-100, map3d_lighting=0/1, map3d_size=540,
+                   720 or 1080 (picture height)
   hover_stats=1    MT/HIT/AS/AVO in the map unit box
   recompiled=1     0 = run the game in the interpreter instead of the
                    translated code (for troubleshooting)

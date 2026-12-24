@@ -3,6 +3,7 @@
 // movie.txt: lines "<frame> <buttons>" - from that frame on hold the buttons
 //   buttons letters: B Y s S U D L R A X l r  ('-' = none)
 #include <stdio.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
@@ -10,6 +11,17 @@
 #include "ppu.h"
 #include "fe4wide.h"
 #include "music.h"
+#include "map3d.h"
+#include <pthread.h>
+// --threads N: the 3D view's parallel parts on plain threads (one per part, made per call: a test)
+typedef struct { Map3DJob job; void* ctx; int part, parts; } M3Arg;
+static void* m3_thread(void* a) { M3Arg* x = a; x->job(x->ctx, x->part, x->parts); return NULL; }
+static void m3_par(Map3DJob job, void* ctx, int parts, void* user) {
+  (void)user; pthread_t th[32]; M3Arg arg[32];
+  for(int i = 0; i < parts; i++) { arg[i] = (M3Arg){ job, ctx, i, parts }; if(i) pthread_create(&th[i], NULL, m3_thread, &arg[i]); }
+  m3_thread(&arg[0]);
+  for(int i = 1; i < parts; i++) pthread_join(th[i], NULL);
+}
 #include "cart.h"
 #include "cpu.h"
 static uint32_t* wideBuf; static int wideOn;
@@ -186,6 +198,7 @@ int main(int argc, char** argv) {
   int frames = atoi(argv[3]);
   const char* outdir = argv[4];
   int shots[1000], nshots = 0;
+  Map3D* m3d = NULL; int m3dW = 960, m3dH = 540, m3Threads = 1;
   const char* stateOut = NULL; int stateOutFrame = -1; const char* ramOut = NULL; const char* dumpPrefix = NULL;
   int startFrame = 0;
   for(int i = 5; i < argc; i++) {
@@ -196,6 +209,8 @@ int main(int argc, char** argv) {
       startFrame = *(int*)sd;
     }
     else if(!strcmp(argv[i], "--ram")) ramOut = argv[++i];
+    else if(!strcmp(argv[i], "--threads")) m3Threads = atoi(argv[++i]);
+    else if(!strcmp(argv[i], "--map3d")) { m3dW = atoi(argv[++i]); m3dH = atoi(argv[++i]); m3d = map3d_create(); }
     else if(!strcmp(argv[i], "--dump")) dumpPrefix = argv[++i];
     else if(!strcmp(argv[i], "--wide")) {}
     else if(!strcmp(argv[i], "--rets")) { char* s = argv[++i]; while(*s) { retWatch[nRetWatch++] = strtol(s, &s, 10); if(*s == ',') s++; } cpu_execHook = exec_hook; }
@@ -214,6 +229,7 @@ int main(int argc, char** argv) {
     else if(!strcmp(argv[i], "--watch")) { watchLo = strtol(argv[++i], NULL, 16); watchHi = strtol(argv[++i], NULL, 16); snes_writeHook = write_hook; snes_readHook = read_hook; }
     else { char* s = argv[i]; while(*s) { shots[nshots++] = strtol(s, &s, 10); if(*s == ',') s++; } }
   }
+  if(m3d) { map3d_attach(m3d, snes); map3d_setEnabled(m3d, 1); if(m3Threads > 1) map3d_setParallel(m3d, m3_par, NULL, m3Threads > 32 ? 32 : m3Threads); }
   if(sramIn) { FILE* sf = fopen(sramIn, "rb"); if(sf) { fread(snes->cart->ram, 1, snes->cart->ramSize, sf); fclose(sf); } }
   if(getenv("TRACEPC")) cpu_execHook = exec_hook;
   if(getenv("RINGSTOP")) { ringStop = strtol(getenv("RINGSTOP"), NULL, 16); cpu_execHook = exec_hook; }
@@ -272,6 +288,15 @@ int main(int argc, char** argv) {
       if(rl && fr % every == 0) { fwrite(&fr, 4, 1, rl); fwrite(snes->ram, 1, 0x2000, rl); } }
     for(int i = 0; i < nshots; i++) if(shots[i] == fr) {
       char p[512]; snprintf(p, sizeof p, "%s/f%06d.ppm", outdir, fr); write_ppm(snes, p);
+      if(m3d) {
+        static uint32_t* o3; if(!o3) o3 = malloc(m3dW * m3dH * 4);
+        struct timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0);
+        int ok = map3d_render(m3d, o3, m3dW, m3dH, fr / 60.0);
+        clock_gettime(CLOCK_MONOTONIC, &t1);
+        printf("map3d f=%d %s %.1f ms\n", fr, ok ? "drawn" : "not the map", (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6);
+        if(ok) { snprintf(p, sizeof p, "%s/m%06d.ppm", outdir, fr); FILE* f = fopen(p, "wb"); fprintf(f, "P6\n%d %d\n255\n", m3dW, m3dH);
+          for(int k = 0; k < m3dW * m3dH; k++) { uint8_t c[3] = { o3[k] >> 16, o3[k] >> 8, o3[k] }; fwrite(c, 1, 3, f); } fclose(f); }
+      }
     }
     if(stateOut && fr == stateOutFrame) {
       int sz = snes_saveState(snes, NULL); uint8_t* d = malloc(sz + 4);

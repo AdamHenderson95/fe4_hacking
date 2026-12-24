@@ -485,6 +485,28 @@ extern "C" int menu_frame(MenuState* st) {
     if(ImGui::BeginMenu("Graphics")) {
       if(check("Widescreen (16:9)", st->widescreen, "F4")) act |= MA_VIDEO | MA_SAVE_CONFIG;
       help_marker("Shows more of the map and battle backgrounds, using only what the game itself has. Menus and story scenes stay 4:3.");
+      ImGui::SeparatorText("3D map view (experimental)");
+      if(check("3D map view", st->map3d, "F12")) act |= MA_VIDEO | MA_SAVE_CONFIG;
+      help_marker("Draws the map screen as a lit 3D diorama in the style of HD-2D games: raised hills and cliffs, trees, "
+                  "buildings and units standing up, shadows, depth of field and glow. It is built while you play from the "
+                  "map the game has loaded, so it works on every chapter and on edited maps. Windows and menus stay as they are. "
+                  "Battles, story scenes and other screens look as usual. Drawn by the processor: lower the picture size if it is slow.");
+      if(!*st->map3d) ImGui::BeginDisabled();
+      ImGui::SetNextItemWidth(baseFont * 10);
+      if(ImGui::SliderInt("Camera angle", st->m3dPitch, 30, 70, "%d\xc2\xb0")) act |= MA_SAVE_CONFIG;
+      ImGui::SetNextItemWidth(baseFont * 10);
+      if(ImGui::SliderInt("Camera distance", st->m3dZoom, 50, 200, "%d%%")) act |= MA_SAVE_CONFIG;
+      ImGui::SetNextItemWidth(baseFont * 10);
+      if(ImGui::SliderInt("Depth of field", st->m3dDof, 0, 100, *st->m3dDof ? "%d%%" : "Off")) act |= MA_SAVE_CONFIG;
+      ImGui::SetNextItemWidth(baseFont * 10);
+      if(ImGui::SliderInt("Glow", st->m3dBloom, 0, 100, *st->m3dBloom ? "%d%%" : "Off")) act |= MA_SAVE_CONFIG;
+      if(check("Sunlight and shadows", st->m3dLight)) act |= MA_SAVE_CONFIG;
+      if(ImGui::BeginMenu("Picture size")) {
+        static const int sizes[3] = { 540, 720, 1080 }; static const char* names[3] = { "960 x 540 (fastest)", "1280 x 720", "1920 x 1080" };
+        for(int i = 0; i < 3; i++) if(ImGui::MenuItem(names[i], NULL, *st->m3dRes == sizes[i])) { *st->m3dRes = sizes[i]; act |= MA_VIDEO | MA_SAVE_CONFIG; }
+        ImGui::EndMenu();
+      }
+      if(!*st->map3d) ImGui::EndDisabled();
       ImGui::SeparatorText("Pixel shape");
       if(ImGui::MenuItem("Square pixels (8:7)", NULL, !*st->aspect43)) { *st->aspect43 = 0; act |= MA_VIDEO | MA_SAVE_CONFIG; }
       if(ImGui::MenuItem("TV shape (4:3)", "F2", *st->aspect43 != 0)) { *st->aspect43 = 1; act |= MA_VIDEO | MA_SAVE_CONFIG; }
@@ -692,7 +714,7 @@ extern "C" int menu_frame(MenuState* st) {
           { "F1 / Esc / right stick click", "open or close this menu" },
           { "F5 / F7", "save / load state" }, { "F6 / F8", "previous / next state slot" },
           { "Tab (hold), right trigger", "fast-forward" }, { "F3", "fast-forward on/off" }, { "F9", "rank tracker on/off" }, { "F10", "love tracker on/off" }, { "Select (status screen)", "growth rates" },
-          { "F4", "widescreen on/off" }, { "F2", "square pixels / TV shape" },
+          { "F4", "widescreen on/off" }, { "F12", "3D map view on/off" }, { "F2", "square pixels / TV shape" },
           { "F11, Alt+Enter", "fullscreen" }, { "P", "pause" },
           { "Gamepad buttons", "by default by position, as on a SNES pad:" }, { "", "right = A, bottom = B, top = X, left = Y" }, { "", "(change them under Controls)" },
         };

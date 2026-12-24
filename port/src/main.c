@@ -30,6 +30,7 @@
 #include "recomp.h"
 #include "sha1.h"
 #include "fe4wide.h"
+#include "map3d.h"
 #include "fe4hover_data.h"
 #include "menu.h"
 #include "padmap.h"
@@ -40,7 +41,7 @@
 #include "music.h"
 #include "fe4music_patch.h"
 
-#define PORT_VERSION "1.1.1"
+#define PORT_VERSION "1.2"
 #define GAME_TITLE "Fire Emblem: Genealogy of the Holy War"
 #define NAGA_SHA1 "2b6eb74646a527ba293b0e004db3e0134a28dc6c"
 
@@ -54,6 +55,7 @@ typedef struct {
   int rankTracker, rankCorner;
   int loveTracker, loveCorner, loveLayout, lovePopup;   // love tracker overlay (F10) and pop-ups when love goes up
   int growthStatus;     // Select on the status screen shows growth rates
+  int map3d, m3dPitch, m3dZoom, m3dDof, m3dBloom, m3dLight, m3dRes;  // 3D map view (F12) and its look; m3dRes = picture height 540/720/1080
   int customMusic, musicVolume;   // music folder tracks on/off, their volume 0-100
   int ffText, ffBattle, ffEnemy, ffCursor;  // automatic speed-ups (1 = off)
   SDL_Keycode keys[12];
@@ -70,6 +72,7 @@ static void trim(char* s) {
 static void config_defaults(void) {
   memset(&cfg, 0, sizeof cfg);
   cfg.scale = 3; cfg.turbo = 4; cfg.ffText = cfg.ffBattle = cfg.ffEnemy = cfg.ffCursor = 1; cfg.widescreen = 1; cfg.hoverstats = 1; cfg.pauseInMenu = 1; cfg.recompiled = 1; cfg.volume = 100; cfg.customMusic = 1; cfg.musicVolume = 100; cfg.learn = 1; cfg.vsync = 1; cfg.loveCorner = 1; cfg.growthStatus = 1;
+  cfg.m3dPitch = 50; cfg.m3dZoom = 100; cfg.m3dDof = 60; cfg.m3dBloom = 50; cfg.m3dLight = 1; cfg.m3dRes = 540;
   for(int i = 0; i < 12; i++) cfg.keys[i] = SDL_GetKeyFromName(BTN_DEFKEYS[i]);
   memcpy(cfg.pad, PAD_DEFAULTS, sizeof cfg.pad);
 }
@@ -82,6 +85,8 @@ static void config_save(void) {
   fprintf(f, "scale=%d\nfullscreen=%d\naspect=%s\n", cfg.scale, cfg.fullscreen, cfg.aspect43 ? "4:3" : "8:7");
   fprintf(f, "# smooth scaling (0/1), vsync (0/1)\nsmooth=%d\nvsync=%d\n", cfg.linear, cfg.vsync);
   fprintf(f, "# widescreen=1 shows more of the map and battle backgrounds (16:9); F4 or the F1 menu switches while playing\nwidescreen=%d\n", cfg.widescreen);
+  fprintf(f, "# 3D map view (F12): on/off; camera angle 30-70 degrees; zoom 50-200 (%%); depth of field and glow 0-100; lighting 0/1;\n# picture size 540, 720 or 1080 lines (bigger needs a faster computer)\n");
+  fprintf(f, "map3d=%d\nmap3d_angle=%d\nmap3d_zoom=%d\nmap3d_dof=%d\nmap3d_glow=%d\nmap3d_lighting=%d\nmap3d_size=%d\n", cfg.map3d, cfg.m3dPitch, cfg.m3dZoom, cfg.m3dDof, cfg.m3dBloom, cfg.m3dLight, cfg.m3dRes);
   fprintf(f, "# hover_stats=1 adds MT/HIT/AS/AVO to the unit box on the map (also in the F1 menu)\nhover_stats=%d\n", cfg.hoverstats);
   fprintf(f, "# volume 0-100\nvolume=%d\nmute=%d\n", cfg.volume, cfg.mute);
   fprintf(f, "# custom music from the music folder (1 = on) and its volume 0-100\ncustom_music=%d\nmusic_volume=%d\n", cfg.customMusic, cfg.musicVolume);
@@ -121,6 +126,13 @@ static void config_load(void) {
     else if(!strcmp(line, "mute")) cfg.mute = atoi(v);
     else if(!strcmp(line, "pause_in_menu")) cfg.pauseInMenu = atoi(v);
     else if(!strcmp(line, "show_fps")) cfg.showFps = atoi(v);
+    else if(!strcmp(line, "map3d")) cfg.map3d = atoi(v) != 0;
+    else if(!strcmp(line, "map3d_angle")) cfg.m3dPitch = atoi(v);
+    else if(!strcmp(line, "map3d_zoom")) cfg.m3dZoom = atoi(v);
+    else if(!strcmp(line, "map3d_dof")) cfg.m3dDof = atoi(v);
+    else if(!strcmp(line, "map3d_glow")) cfg.m3dBloom = atoi(v);
+    else if(!strcmp(line, "map3d_lighting")) cfg.m3dLight = atoi(v) != 0;
+    else if(!strcmp(line, "map3d_size")) cfg.m3dRes = atoi(v);
     else if(!strcmp(line, "rank_tracker")) cfg.rankTracker = atoi(v) != 0;
     else if(!strcmp(line, "rank_corner")) cfg.rankCorner = atoi(v) & 3;
     else if(!strcmp(line, "love_tracker")) cfg.loveTracker = atoi(v) != 0;
@@ -504,6 +516,36 @@ static void usage(void) {
     "  --state-cache FILE     with --turbo-until: start from FILE if it holds that frame, else save it there\n", PORT_VERSION);
 }
 
+// ---- 3D map view: worker threads for its drawing ----
+static struct { SDL_Thread* th[15]; SDL_sem* go[15]; SDL_sem* done; int n; Map3DJob job; void* ctx; int parts; volatile int quit; } pool;
+static int pool_worker(void* a) {
+  int i = (int)(intptr_t)a;
+  for(;;) { SDL_SemWait(pool.go[i]); if(pool.quit) return 0; pool.job(pool.ctx, i + 1, pool.parts); SDL_SemPost(pool.done); }
+}
+static void pool_run(Map3DJob job, void* ctx, int parts, void* user) {
+  (void)user; pool.job = job; pool.ctx = ctx; pool.parts = parts;
+  for(int i = 0; i < parts - 1; i++) SDL_SemPost(pool.go[i]);
+  job(ctx, 0, parts);
+  for(int i = 0; i < parts - 1; i++) SDL_SemWait(pool.done);
+}
+static int pool_start(void) {  // returns how many parts the work can be split into
+  int n = SDL_GetCPUCount() - 1; if(n > 15) n = 15; if(n < 0) n = 0;
+  pool.done = SDL_CreateSemaphore(0);
+  for(int i = 0; i < n; i++) {
+    pool.go[i] = SDL_CreateSemaphore(0);
+    pool.th[i] = SDL_CreateThread(pool_worker, "map3d", (void*)(intptr_t)i);
+    if(!pool.th[i]) { SDL_DestroySemaphore(pool.go[i]); break; }
+    pool.n++;
+  }
+  return pool.n + 1;
+}
+static void pool_stop(void) {
+  pool.quit = 1;
+  for(int i = 0; i < pool.n; i++) { SDL_SemPost(pool.go[i]); SDL_WaitThread(pool.th[i], NULL); SDL_DestroySemaphore(pool.go[i]); }
+  if(pool.done) SDL_DestroySemaphore(pool.done);
+  pool.n = 0;
+}
+
 int main(int argc, char** argv) {
   // FE4.exe --make-pcm IN OUT: an MSU-1 track for emulators from any music file the port plays (used by the kit)
   if(argc >= 4 && !strcmp(argv[1], "--make-pcm")) {
@@ -636,6 +678,23 @@ int main(int argc, char** argv) {
   SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_NONE); SDL_SetTextureBlendMode(wtex, SDL_BLENDMODE_NONE);
   SDL_SetTextureScaleMode(tex, cfg.linear ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
   SDL_SetTextureScaleMode(wtex, cfg.linear ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
+  // 3D map view: drawn on the CPU into m3buf, shown through m3tex (16:9)
+  Map3D* m3d = map3d_create(); map3d_attach(m3d, snes);
+  map3d_setParallel(m3d, pool_run, NULL, pool_start());
+  SDL_Texture* m3tex = NULL; uint32_t* m3buf = NULL; int m3w = 0, m3h = 0;
+  #define M3D_APPLY() do { \
+    if(cfg.m3dRes != 720 && cfg.m3dRes != 1080) cfg.m3dRes = 540; \
+    map3d_setEnabled(m3d, cfg.map3d); \
+    Map3DOptions mo = { cfg.m3dPitch, cfg.m3dZoom, cfg.m3dDof, cfg.m3dBloom, cfg.m3dLight }; map3d_setOptions(m3d, &mo); \
+    if(cfg.map3d && m3h != cfg.m3dRes) { \
+      if(m3tex) SDL_DestroyTexture(m3tex); free(m3buf); \
+      m3h = cfg.m3dRes; m3w = m3h * 16 / 9; \
+      m3tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, m3w, m3h); \
+      SDL_SetTextureBlendMode(m3tex, SDL_BLENDMODE_NONE); SDL_SetTextureScaleMode(m3tex, SDL_ScaleModeLinear); \
+      m3buf = calloc(m3w * m3h, 4); \
+    } \
+  } while(0)
+  M3D_APPLY();
   menu_init(win, ren);
   SDL_SetRenderDrawColor(ren, 0, 0, 0, 255); SDL_RenderClear(ren); SDL_RenderPresent(ren);
 
@@ -688,6 +747,7 @@ int main(int argc, char** argv) {
   ms.ffText = &cfg.ffText; ms.ffBattle = &cfg.ffBattle; ms.ffEnemy = &cfg.ffEnemy; ms.ffCursor = &cfg.ffCursor;
   ms.customMusic = &cfg.customMusic; ms.musicVolume = &cfg.musicVolume; ms.musicAvail = musicPatched; ms.musicDir = music_dir();
   ms.turbo = &cfg.turbo; ms.ffToggle = &turboToggle; ms.hoverstats = &cfg.hoverstats; ms.pauseInMenu = &cfg.pauseInMenu;
+  ms.map3d = &cfg.map3d; ms.m3dPitch = &cfg.m3dPitch; ms.m3dZoom = &cfg.m3dZoom; ms.m3dDof = &cfg.m3dDof; ms.m3dBloom = &cfg.m3dBloom; ms.m3dLight = &cfg.m3dLight; ms.m3dRes = &cfg.m3dRes;
   ms.showFps = &cfg.showFps; ms.paused = &paused; ms.slot = &slot; ms.keys = cfg.keys;
   ms.rankTracker = &cfg.rankTracker; ms.rankCorner = &cfg.rankCorner;
   ms.growthStatus = &cfg.growthStatus; ms.loveTracker = &cfg.loveTracker; ms.loveCorner = &cfg.loveCorner; ms.loveLayout = &cfg.loveLayout; ms.lovePopup = &cfg.lovePopup;
@@ -708,6 +768,7 @@ int main(int argc, char** argv) {
     SDL_SetTextureScaleMode(wtex, cfg.linear ? SDL_ScaleModeLinear : SDL_ScaleModeNearest); \
     SDL_RenderSetVSync(ren, cfg.vsync && !fast); \
     set_rom_flags(snes); \
+    M3D_APPLY(); \
   } while(0)
   uint64_t freq = SDL_GetPerformanceFrequency(), last = SDL_GetPerformanceCounter();
   double acc = 0;
@@ -745,6 +806,7 @@ int main(int argc, char** argv) {
           if(k == SDLK_F2) { cfg.aspect43 = !cfg.aspect43; APPLY_VIDEO(); config_save(); menu_notify(cfg.aspect43 ? "TV shape (4:3)" : "Square pixels"); }
           if(k == SDLK_F10) { cfg.loveTracker = !cfg.loveTracker; config_save(); menu_notify(cfg.loveTracker ? "Love tracker on" : "Love tracker off"); }
           if(k == SDLK_F9) { cfg.rankTracker = !cfg.rankTracker; config_save(); menu_notify(cfg.rankTracker ? "Rank tracker on" : "Rank tracker off"); }
+          if(k == SDLK_F12) { cfg.map3d = !cfg.map3d; APPLY_VIDEO(); config_save(); menu_notify(cfg.map3d ? "3D map view on" : "3D map view off"); }
           if(k == SDLK_F4) { cfg.widescreen = !cfg.widescreen; APPLY_VIDEO(); config_save(); menu_notify(cfg.widescreen ? "Widescreen on" : "Widescreen off"); }
           break;
         }
@@ -962,8 +1024,24 @@ int main(int argc, char** argv) {
       dst.x = (ow - dst.w) / 2; dst.y = (oh - dst.h) / 2;
       SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
       SDL_RenderClear(ren);
-      SDL_RenderCopy(ren, wideOn ? wtex : tex, NULL, &dst);
+      // 3D map view: on the map screen, the 3D picture (16:9) in place of the game's
+      int shown3d = 0;
+      if(cfg.map3d && m3tex) {
+        Map3DOptions mo = { cfg.m3dPitch, cfg.m3dZoom, cfg.m3dDof, cfg.m3dBloom, cfg.m3dLight }; map3d_setOptions(m3d, &mo);
+        if(map3d_render(m3d, m3buf, m3w, m3h, SDL_GetTicks() / 1000.0)) {
+          SDL_UpdateTexture(m3tex, NULL, m3buf, m3w * 4);
+          SDL_Rect d3; d3.h = oh; d3.w = oh * 16 / 9; if(d3.w > ow) { d3.w = ow; d3.h = ow * 9 / 16; }
+          d3.x = (ow - d3.w) / 2; d3.y = (oh - d3.h) / 2;
+          SDL_RenderCopy(ren, m3tex, NULL, &d3); shown3d = 1;
+        }
+      }
+      if(!shown3d) SDL_RenderCopy(ren, wideOn ? wtex : tex, NULL, &dst);
       menu_render();
+      if(!running && getenv("FE4_WINSHOT")) { // test hook: the window as shown, at the end of a --frames run
+        SDL_Surface* sf = SDL_CreateRGBSurfaceWithFormat(0, ow, oh, 32, SDL_PIXELFORMAT_ARGB8888);
+        if(sf && !SDL_RenderReadPixels(ren, NULL, SDL_PIXELFORMAT_ARGB8888, sf->pixels, sf->pitch)) SDL_SaveBMP(sf, getenv("FE4_WINSHOT"));
+        if(sf) SDL_FreeSurface(sf);
+      }
       SDL_RenderPresent(ren);
     }
     Uint32 tnow = SDL_GetTicks();
@@ -992,6 +1070,7 @@ int main(int argc, char** argv) {
   printf("frames %d; compiled blocks %llu, interpreted ops %llu\n", frame, rc_stats.blocks, rc_stats.interp);
   config_save();
   menu_shutdown();
+  pool_stop(); map3d_free(m3d); free(m3buf);
   if(dev) SDL_CloseAudioDevice(dev);
   rc_jitFree(jitHandle);
   snes_free(snes);

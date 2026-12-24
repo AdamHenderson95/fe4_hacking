@@ -4,8 +4,8 @@ Two free tools for *Fire Emblem: Genealogy of the Holy War* (FE4), made for the
 Project Naga English translation:
 
 - **FE4 PC Port** plays the game as a native Windows program. It has widescreen,
-  fast-forward, save states, gamepad support, rank and love trackers, cheats,
-  mods, a randomizer and custom music.
+  an experimental 3D (HD-2D style) map view, fast-forward, save states, gamepad
+  support, rank and love trackers, cheats, mods, a randomizer and custom music.
 - **Builder of the Holy War** is an editor for making hacks and new games on
   FE4. It covers characters, classes, items, skills, maps and tile sets,
   events and dialogue, armies and AI, portraits, sprites, battle animations,
