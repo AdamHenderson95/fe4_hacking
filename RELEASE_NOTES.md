@@ -1,3 +1,13 @@
+# PC port 1.2.2: units on castles placed right in the 3D map view
+
+- Units on a castle or village now stand on its picture exactly where they are on the flat map, so a unit on top of
+  a castle is centred on it as in 2D (before, it stood behind the castle and the camera's perspective pushed it
+  sideways).
+- Tall units (mounted units, lords) are one whole figure. They were two separate halves, and the top half could end
+  up behind the castle, which made the units in front of a castle look covered.
+
+---
+
 # PC port 1.2.1: units easy to see in the 3D map view
 
 - In the 3D map view, every unit is drawn in front of whatever is on the tile it stands on: the castle, village,

@@ -113,7 +113,7 @@ Map3D* map3d_create(void) {
   m->tex = calloc(1024 * 1024, 4); m->raw = calloc(1024 * 1024, 4);
   m->light = calloc(64 * SHR * 64 * SHR, 1);
   m->atlasW = 1024; m->atlasH = 512; m->atlas = calloc(m->atlasW * m->atlasH, 4);
-  m->unitPixW = 512; m->unitPixH = 128; m->unitPix = calloc(m->unitPixW * m->unitPixH, 4);
+  m->unitPixW = 2048; m->unitPixH = 128; m->unitPix = calloc(m->unitPixW * m->unitPixH, 4);
   m->geoSig = 1;
   return m;
 }
@@ -488,7 +488,12 @@ static void collect_units(Map3D* m) {
   }
   m->curOn = nCur > 0 && cMx - cmx <= 32 && cMy - cmy <= 32;
   if(m->curOn) { m->curX = (cmx + m->scrollX) / 16.0f; m->curZ = (cmy + m->scrollY) / 16.0f; m->curW = (cMx - cmx) / 16.0f; m->curH = (cMy - cmy) / 16.0f; }
-  for(int i = 0; i < 128 && m->nu < MAXU; i++) {
+  // the unit sprites on screen
+  static const int sizes[8][2] = {{8,16},{8,32},{8,64},{16,32},{16,64},{32,64},{16,32},{16,32}};
+  int sz = sizes[m->objSize & 7][1];
+  if(sz > 32) return;
+  int sx[128], sy[128], sa[128], ns = 0, used[128];
+  for(int i = 0; i < 128; i++) {
     uint16_t a = m->oam[i * 2 + 1], w0 = m->oam[i * 2];
     int hb = (m->highOam[i >> 2] >> ((i & 3) * 2)) & 3;
     int big = hb >> 1, prio = (a >> 12) & 3, pal = (a >> 9) & 7;
@@ -496,19 +501,34 @@ static void collect_units(Map3D* m) {
     int x = w0 & 0xff, y = w0 >> 8; if(hb & 1) x -= 256;
     if(y >= 224 && y < 240) continue;
     if(y >= 240) y -= 256;
-    static const int sizes[8][2] = {{8,16},{8,32},{8,64},{16,32},{16,64},{32,64},{16,32},{16,32}};
-    int sz = sizes[m->objSize & 7][1];
-    if(sz > 32 || cx + sz > m->unitPixW) continue;
-    int tile = a & 0xff, hf = (a >> 14) & 1, vf = (a >> 15) & 1;
-    uint16_t base = (a & 0x100) ? m->objAdr2 : m->objAdr1;
-    for(int ty = 0; ty < sz / 8; ty++) for(int tx = 0; tx < sz / 8; tx++) {
-      int ux = hf ? sz / 8 - 1 - tx : tx, uy = vf ? sz / 8 - 1 - ty : ty;
-      int t = (((tile >> 4) + uy) << 4) | (((tile & 15) + ux) & 15);
-      draw_tile(p, base, t & 0xff, 8 + pal, hf, vf, m->unitPix + ty * 8 * m->unitPixW + cx + tx * 8, m->unitPixW, 1);
+    sx[ns] = x; sy[ns] = y; sa[ns] = a; used[ns] = 0; ns++;
+  }
+  // a tall unit (mounted, lords) is two sprites, the top half right above the bottom one and two tiles on in VRAM:
+  // put them together as one figure, so it stands up as one piece
+  for(int i = 0; i < ns && m->nu < MAXU; i++) {
+    if(used[i]) continue;
+    int top = -1, bot = i;
+    for(int j = 0; j < ns; j++) if(j != i && !used[j] && sx[j] == sx[i] && sy[j] == sy[i] - sz &&
+        ((sa[j] ^ sa[i]) & 0xff00) == 0 && (sa[j] & 0xff) == ((sa[i] + 2) & 0xff)) { top = j; break; }
+    if(top < 0) for(int j = 0; j < ns; j++) if(j != i && !used[j] && sx[j] == sx[i] && sy[j] == sy[i] + sz &&
+        ((sa[j] ^ sa[i]) & 0xff00) == 0 && (sa[i] & 0xff) == ((sa[j] + 2) & 0xff)) { top = i; bot = j; break; }
+    if(cx + sz > m->unitPixW) break;
+    int parts[2] = { top, bot };
+    for(int pp = 0; pp < 2; pp++) {
+      int k = parts[pp]; if(k < 0) continue;
+      used[k] = 1;
+      int a = sa[k], tile = a & 0xff, hf = (a >> 14) & 1, vf = (a >> 15) & 1, pal = (a >> 9) & 7;
+      uint16_t base = (a & 0x100) ? m->objAdr2 : m->objAdr1;
+      int oy = top >= 0 && pp == 1 ? sz : 0;
+      for(int ty = 0; ty < sz / 8; ty++) for(int tx = 0; tx < sz / 8; tx++) {
+        int ux = hf ? sz / 8 - 1 - tx : tx, uy = vf ? sz / 8 - 1 - ty : ty;
+        int t = (((tile >> 4) + uy) << 4) | (((tile & 15) + ux) & 15);
+        draw_tile(p, base, t & 0xff, 8 + pal, hf, vf, m->unitPix + (oy + ty * 8) * m->unitPixW + cx + tx * 8, m->unitPixW, 1);
+      }
     }
     Unit* u = &m->units[m->nu++];
-    u->ax = cx; u->ay = 0; u->aw = sz; u->ah = sz; cx += sz;
-    float wx = x + m->scrollX, wy = y + m->scrollY;
+    u->ax = cx; u->ay = 0; u->aw = sz; u->ah = top >= 0 ? sz * 2 : sz; cx += sz;
+    float wx = sx[bot] + m->scrollX, wy = sy[bot] + m->scrollY;
     u->x = (wx + sz / 2.0f) / 16.0f; u->z = (wy + sz - 2) / 16.0f;
   }
 }
@@ -621,12 +641,14 @@ static void quad(Map3D* m, V3 p0, V3 p1, V3 p2, V3 p3, float u0, float v0, float
 }
 
 // upright picture standing at (x, ground, z), facing the camera (leaning back with it so it isn't squashed)
-static void stand(Map3D* m, float x, float z, float w, float h, int ax, int ay, int aw, int ah, const uint32_t* tex, int tw, float light, float lean) {
-  float g = height_at(m, x, z) - 0.04f;
+static void stand_at(Map3D* m, V3 feet, float w, float h, int ax, int ay, int aw, int ah, const uint32_t* tex, int tw, float light, float lean) {
   V3 up = norm(v3(m->U.x * lean, (1 - lean) + m->U.y * lean, m->U.z * lean));
-  V3 bl = v3(x - w / 2, g, z), br = v3(x + w / 2, g, z);
+  V3 bl = v3(feet.x - w / 2, feet.y, feet.z), br = v3(feet.x + w / 2, feet.y, feet.z);
   V3 tl = v3(bl.x + up.x * h, bl.y + up.y * h, bl.z + up.z * h), tr = v3(br.x + up.x * h, br.y + up.y * h, br.z + up.z * h);
   quad(m, tl, tr, bl, br, ax + 0.001f, ay + 0.001f, ax + aw - 0.001f, ay + ah - 0.001f, 1, tex, tw, light);
+}
+static void stand(Map3D* m, float x, float z, float w, float h, int ax, int ay, int aw, int ah, const uint32_t* tex, int tw, float light, float lean) {
+  stand_at(m, v3(x, height_at(m, x, z) - 0.04f, z), w, h, ax, ay, aw, ah, tex, tw, light, lean);
 }
 
 // ------------------------------------------------------------------ post: blur, glow, grade, overlay
@@ -903,15 +925,22 @@ int map3d_render(Map3D* m, uint32_t* out, int w, int h, double t) {
     // the building picture the cell lies under (it leans towards the camera)
     float dReal = dot(sub(v3(u->x, g, bz), m->cam), m->F), dTest = dot(sub(v3(u->x, g, cz + 1.45f), m->cam), m->F);
     int bi = cx >= 0 && cx < 64 && cz >= 0 && cz < 64 ? m->bldBoard[cz * 64 + cx] - 1 : -1;
+    V3 feet = v3(u->x, g - 0.04f, bz);
     if(bi >= 0) {
       Board* b = &m->boards[bi]; float lean = 0.55f, bg = height_at(m, b->x, b->z);
       V3 up = norm(v3(m->U.x * lean, (1 - lean) + m->U.y * lean, m->U.z * lean));
       float dBase = dot(sub(v3(u->x, bg, b->z), m->cam), m->F);
       float dTop = dot(sub(v3(u->x, bg + up.y * b->h, b->z + up.z * b->h), m->cam), m->F);
       float d = fminf(dBase, dTop) - 0.3f; if(d < dTest) dTest = d;
+      // on a castle or village: stand on its picture where the unit is on it in the flat map (the picture stands up,
+      // so the spot is that far up the picture), just in front of it
+      float rise = (b->z + 0.15f) - (u->z + 0.125f); if(rise < 0) rise = 0;
+      rise *= b->h / (b->ah / 16.0f);
+      feet = v3(u->x + up.x * rise - m->F.x * 0.06f, bg - 0.04f + up.y * rise - m->F.y * 0.06f, b->z + up.z * rise - m->F.z * 0.06f);
+      dReal = dot(sub(feet, m->cam), m->F);
     }
     m->zk = dTest > 0.1f && dTest < dReal ? dReal / dTest : 1;
-    stand(m, u->x, bz, s, s * u->ah / u->aw, u->ax, u->ay, u->aw, u->ah, m->unitPix, m->unitPixW, 1.08f, 0.85f);
+    stand_at(m, feet, s, s * u->ah / u->aw, u->ax, u->ay, u->aw, u->ah, m->unitPix, m->unitPixW, 1.08f, 0.85f);
   }
   m->zk = 1;
   PROF("scene");

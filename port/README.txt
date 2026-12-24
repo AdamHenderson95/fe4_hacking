@@ -1,6 +1,9 @@
-Fire Emblem: Genealogy of the Holy War - PC port (fe4port) 1.2.1
+Fire Emblem: Genealogy of the Holy War - PC port (fe4port) 1.2.2
 =================================================================
 
+Version 1.2.2: in the 3D map view, units on a castle or village stand on its
+picture where they are on the flat map, and tall units (mounted, lords) are
+whole figures instead of two halves.
 Version 1.2.1: in the 3D map view, units are always drawn in front of the castle,
 village, trees or hill they stand on.
 Version 1.2: a 3D map view (F12, experimental): the map as a lit 3D diorama
